@@ -1,11 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../authentication/domain/app_role.dart';
 
 final userRepositoryProvider = Provider<UserRepository>((ref) {
-  return UserRepository(FirebaseFirestore.instance, FirebaseFunctions.instance);
+  return UserRepository(FirebaseFirestore.instance);
 });
 
 final usersProvider = StreamProvider<List<ManagedUser>>((ref) {
@@ -41,9 +40,8 @@ class ManagedUser {
 }
 
 class UserRepository {
-  const UserRepository(this._firestore, this._functions);
+  const UserRepository(this._firestore);
   final FirebaseFirestore _firestore;
-  final FirebaseFunctions _functions;
 
   Stream<List<ManagedUser>> watchUsers() => _firestore
       .collection('users')
@@ -52,16 +50,23 @@ class UserRepository {
       .map((snapshot) => snapshot.docs.map(ManagedUser.fromDocument).toList());
 
   Future<void> setRole(String uid, AppRole role) async {
-    await _functions.httpsCallable('setUserRole').call<void>({
-      'uid': uid,
+    await _firestore.collection('users').doc(uid).update({
       'role': role.key,
+      'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
   Future<void> assignExistingAccount(String email, AppRole role) async {
-    await _functions.httpsCallable('setUserRole').call<void>({
-      'email': email.trim(),
-      'role': role.key,
-    });
+    final matches = await _firestore
+        .collection('users')
+        .where('email', isEqualTo: email.trim().toLowerCase())
+        .limit(1)
+        .get();
+    if (matches.docs.isEmpty) {
+      throw StateError(
+        'That account must sign in once before you can assign its role.',
+      );
+    }
+    await setRole(matches.docs.single.id, role);
   }
 }

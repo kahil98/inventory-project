@@ -1,12 +1,6 @@
-import 'dart:typed_data';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../../core/services/export_service.dart';
 import '../../../core/widgets/app_shell.dart';
@@ -228,17 +222,9 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
     final title = data['name'] as String? ?? doc.id;
     final subtitle = _subtitle(data);
     final archived = data['active'] == false;
-    final imagePath = data['imagePath'] as String? ?? '';
     return Card(
       child: ListTile(
-        leading: imagePath.isEmpty
-            ? CircleAvatar(child: Icon(_icon(widget.collection)))
-            : _SecureStorageImage(
-                path: imagePath,
-                width: 44,
-                height: 44,
-                fallback: CircleAvatar(child: Icon(_icon(widget.collection))),
-              ),
+        leading: CircleAvatar(child: Icon(_icon(widget.collection))),
         title: Text(title),
         subtitle: Text(
           subtitle.isEmpty ? doc.id : subtitle,
@@ -249,12 +235,6 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (archived) const Chip(label: Text('Archived')),
-            if ((data['attachmentPath'] as String? ?? '').isNotEmpty)
-              IconButton(
-                tooltip: 'Open attachment',
-                onPressed: () => _shareAttachment(doc),
-                icon: const Icon(Icons.attach_file_outlined),
-              ),
             if (widget.collection == 'products' &&
                 (data['barcode'] as String? ?? '').trim().isNotEmpty)
               IconButton(
@@ -366,139 +346,26 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
         (_spec.collection == 'products'
             ? FirebaseFirestore.instance.collection('products').doc().id
             : null);
-    final uploadedImagePaths = <String>[];
     try {
-      if (_spec.collection == 'products' && result.pendingImages.isNotEmpty) {
-        final productId = recordId!;
-        for (var index = 0; index < result.pendingImages.length; index++) {
-          final image = result.pendingImages[index];
-          final imagePath =
-              'products/$productId/${DateTime.now().microsecondsSinceEpoch + index}.${image.extension}';
-          uploadedImagePaths.add(imagePath);
-          await FirebaseStorage.instance
-              .ref(imagePath)
-              .putData(
-                image.bytes,
-                SettableMetadata(contentType: image.contentType),
-              );
-        }
-        final imagePaths = [...result.imagePaths, ...uploadedImagePaths];
-        values['imagePaths'] = imagePaths;
-        values['imagePath'] = imagePaths.firstOrNull ?? '';
-      }
-      final savedId = await repository.save(_spec, values, id: recordId);
-      String? uploadedDocumentPath;
-      if (result.pendingDocument != null) {
-        final folder = _spec.collection == 'suppliers'
-            ? 'supplier_documents'
-            : 'customer_documents';
-        uploadedDocumentPath =
-            '$folder/$savedId/${DateTime.now().microsecondsSinceEpoch}.${result.pendingDocument!.extension}';
-        try {
-          await FirebaseStorage.instance
-              .ref(uploadedDocumentPath)
-              .putData(
-                result.pendingDocument!.bytes,
-                SettableMetadata(
-                  contentType: result.pendingDocument!.contentType,
-                ),
-              );
-          values['attachmentPath'] = uploadedDocumentPath;
-          values['attachmentName'] = result.pendingDocument!.fileName;
-          await repository.save(_spec, values, id: savedId);
-        } catch (error) {
-          try {
-            await FirebaseStorage.instance.ref(uploadedDocumentPath).delete();
-          } catch (_) {
-            // The attachment is not linked; a partially committed upload can
-            // be removed from Storage after inspecting its path.
-          }
-          if (mounted) {
-            _toast(
-              'Record saved, but its attachment could not be saved: $error',
-              error: true,
-            );
-          }
-          return;
-        }
-      }
-      var cleanupWarning = false;
       if (_spec.collection == 'products') {
-        final keptPaths = (values['imagePaths'] as List<dynamic>? ?? const [])
-            .whereType<String>()
-            .toSet();
-        for (final oldImagePath in result.originalImagePaths) {
-          if (!keptPaths.contains(oldImagePath)) {
-            try {
-              await FirebaseStorage.instance.ref(oldImagePath).delete();
-            } catch (_) {
-              cleanupWarning = true;
-            }
-          }
-        }
+        values['imagePath'] = '';
+        values['imagePaths'] = <String>[];
       }
-      final oldDocumentPath = result.attachmentPath;
-      if (oldDocumentPath.isNotEmpty &&
-          oldDocumentPath != values['attachmentPath']) {
-        try {
-          await FirebaseStorage.instance.ref(oldDocumentPath).delete();
-        } catch (_) {
-          cleanupWarning = true;
-        }
+      if (_spec.collection == 'suppliers' || _spec.collection == 'customers') {
+        values['attachmentPath'] = '';
+        values['attachmentName'] = '';
       }
+      await repository.save(_spec, values, id: recordId);
       if (mounted) {
-        _toast(
-          cleanupWarning
-              ? '${_spec.singular} saved; an old file could not be removed.'
-              : '${_spec.singular} saved.',
-        );
+        _toast('${_spec.singular} saved.');
       }
     } catch (error) {
-      for (final uploadedImagePath in uploadedImagePaths) {
-        try {
-          await FirebaseStorage.instance.ref(uploadedImagePath).delete();
-        } catch (_) {
-          // The record save error is the useful error; a partially committed
-          // upload can be cleaned from Storage if needed.
-        }
-      }
       if (mounted) {
         _toast(
           'Could not save ${_spec.singular.toLowerCase()}: $error',
           error: true,
         );
       }
-    }
-  }
-
-  Future<void> _shareAttachment(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
-  ) async {
-    final data = doc.data();
-    final path = data['attachmentPath'] as String? ?? '';
-    if (path.isEmpty) return;
-    try {
-      final bytes = await FirebaseStorage.instance
-          .ref(path)
-          .getData(15 * 1024 * 1024);
-      if (bytes == null) throw StateError('The file is empty or unavailable.');
-      final fileName = data['attachmentName'] as String? ?? 'attachment';
-      final extension = fileName.split('.').last.toLowerCase();
-      final mimeType = switch (extension) {
-        'pdf' => 'application/pdf',
-        'png' => 'image/png',
-        'webp' => 'image/webp',
-        _ => 'image/jpeg',
-      };
-      await SharePlus.instance.share(
-        ShareParams(
-          title: fileName,
-          files: [XFile.fromData(bytes, name: fileName, mimeType: mimeType)],
-          fileNameOverrides: [fileName],
-        ),
-      );
-    } catch (error) {
-      if (mounted) _toast('Could not open attachment: $error', error: true);
     }
   }
 
@@ -584,35 +451,10 @@ class _RecordFormState extends State<_RecordForm> {
   final _formKey = GlobalKey<FormState>();
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, String> _choices = {};
-  final List<String> _imagePaths = [];
-  final List<String> _originalImagePaths = [];
-  final List<_ProductImageDraft> _pendingImages = [];
-  String _attachmentPath = '';
-  String _originalAttachmentPath = '';
-  String _attachmentName = '';
-  _StoredDocumentDraft? _pendingDocument;
 
   @override
   void initState() {
     super.initState();
-    if (widget.spec.collection == 'products') {
-      final storedPaths = widget.initial?['imagePaths'];
-      if (storedPaths is List) {
-        _imagePaths.addAll(
-          storedPaths.whereType<String>().where((p) => p.isNotEmpty),
-        );
-      } else {
-        final legacyPath = widget.initial?['imagePath'] as String? ?? '';
-        if (legacyPath.isNotEmpty) _imagePaths.add(legacyPath);
-      }
-      _originalImagePaths.addAll(_imagePaths);
-    }
-    if (widget.spec.collection == 'suppliers' ||
-        widget.spec.collection == 'customers') {
-      _attachmentPath = widget.initial?['attachmentPath'] as String? ?? '';
-      _originalAttachmentPath = _attachmentPath;
-      _attachmentName = widget.initial?['attachmentName'] as String? ?? '';
-    }
     for (final field in widget.spec.fields) {
       final initial = widget.initial?[field.key];
       if (field.kind == RecordFieldKind.choice) {
@@ -652,15 +494,6 @@ class _RecordFormState extends State<_RecordForm> {
             children: [
               for (final field in widget.spec.fields) ...[
                 _field(field),
-                const SizedBox(height: 14),
-              ],
-              if (widget.spec.collection == 'products') ...[
-                _productImageField(),
-                const SizedBox(height: 14),
-              ],
-              if (widget.spec.collection == 'suppliers' ||
-                  widget.spec.collection == 'customers') ...[
-                _attachmentField(),
                 const SizedBox(height: 14),
               ],
             ],
@@ -732,230 +565,6 @@ class _RecordFormState extends State<_RecordForm> {
     );
   }
 
-  Widget _productImageField() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('Product images', style: Theme.of(context).textTheme.titleSmall),
-      const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final imagePath in _imagePaths)
-            _imageTile(
-              _SecureStorageImage(
-                path: imagePath,
-                width: 92,
-                height: 92,
-                fallback: const Icon(Icons.broken_image_outlined, size: 32),
-              ),
-              () => setState(() => _imagePaths.remove(imagePath)),
-            ),
-          for (final image in _pendingImages)
-            _imageTile(
-              Image.memory(
-                image.bytes,
-                width: 92,
-                height: 92,
-                fit: BoxFit.cover,
-              ),
-              () => setState(() => _pendingImages.remove(image)),
-            ),
-          if (_imagePaths.length + _pendingImages.length < 5)
-            SizedBox(
-              width: 100,
-              height: 100,
-              child: OutlinedButton.icon(
-                onPressed: _pickProductImages,
-                icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: const Text('Add images'),
-              ),
-            ),
-        ],
-      ),
-      const SizedBox(height: 4),
-      Text(
-        'Up to 5 JPEG, PNG, or WebP images; maximum 8 MB each.',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-    ],
-  );
-
-  Widget _imageTile(Widget image, VoidCallback onRemove) => SizedBox(
-    width: 100,
-    height: 100,
-    child: Stack(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(width: 92, height: 92, child: image),
-        ),
-        Positioned(
-          top: 0,
-          right: 0,
-          child: IconButton.filledTonal(
-            tooltip: 'Remove image',
-            onPressed: onRemove,
-            icon: const Icon(Icons.close, size: 16),
-            visualDensity: VisualDensity.compact,
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _attachmentField() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('Attachment', style: Theme.of(context).textTheme.titleSmall),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          Icon(
-            _pendingDocument?.contentType == 'application/pdf' ||
-                    _attachmentName.toLowerCase().endsWith('.pdf')
-                ? Icons.picture_as_pdf_outlined
-                : Icons.attach_file_outlined,
-            size: 32,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              _pendingDocument?.fileName ??
-                  (_attachmentName.isEmpty
-                      ? 'No document attached'
-                      : _attachmentName),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          OutlinedButton.icon(
-            onPressed: _pickAttachment,
-            icon: const Icon(Icons.upload_file_outlined),
-            label: Text(
-              _attachmentPath.isEmpty && _pendingDocument == null
-                  ? 'Choose file'
-                  : 'Replace',
-            ),
-          ),
-          if (_attachmentPath.isNotEmpty || _pendingDocument != null)
-            IconButton(
-              tooltip: 'Remove attachment',
-              onPressed: () => setState(() {
-                _attachmentPath = '';
-                _attachmentName = '';
-                _pendingDocument = null;
-              }),
-              icon: const Icon(Icons.delete_outline),
-            ),
-        ],
-      ),
-      const SizedBox(height: 4),
-      Text(
-        'PDF, JPEG, PNG, or WebP; maximum 15 MB.',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-    ],
-  );
-
-  Future<void> _pickAttachment() async {
-    try {
-      final file = await FilePicker.pickFile(
-        dialogTitle: 'Choose supplier or customer document',
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
-      );
-      if (file == null) return;
-      final extension = file.extension?.toLowerCase() ?? '';
-      final contentType = switch (extension) {
-        'pdf' => 'application/pdf',
-        'png' => 'image/png',
-        'webp' => 'image/webp',
-        'jpg' || 'jpeg' => 'image/jpeg',
-        _ => '',
-      };
-      if (contentType.isEmpty) {
-        throw const FormatException('Choose a supported document type.');
-      }
-      final length = await file.length();
-      if (length == null || length >= 15 * 1024 * 1024) {
-        throw const FormatException('The document must be smaller than 15 MB.');
-      }
-      final bytes = await file.readAsBytes();
-      if (file.name.length > 180) {
-        throw const FormatException(
-          'The file name must be 180 characters or fewer.',
-        );
-      }
-      if (!mounted) return;
-      setState(() {
-        _pendingDocument = _StoredDocumentDraft(
-          bytes: bytes,
-          fileName: file.name,
-          extension: extension,
-          contentType: contentType,
-        );
-      });
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not choose attachment: $error')),
-        );
-      }
-    }
-  }
-
-  Future<void> _pickProductImages() async {
-    try {
-      final availableSlots = 5 - _imagePaths.length - _pendingImages.length;
-      if (availableSlots <= 0) return;
-      final files = await ImagePicker().pickMultiImage(
-        limit: availableSlots,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
-      );
-      if (files.isEmpty) return;
-      final drafts = <_ProductImageDraft>[];
-      for (final file in files.take(availableSlots)) {
-        final extension = file.name.split('.').last.toLowerCase();
-        final contentType = switch ((file.mimeType ?? '').toLowerCase()) {
-          'image/jpeg' => 'image/jpeg',
-          'image/png' => 'image/png',
-          'image/webp' => 'image/webp',
-          _ => switch (extension) {
-            'jpg' || 'jpeg' => 'image/jpeg',
-            'png' => 'image/png',
-            'webp' => 'image/webp',
-            _ => '',
-          },
-        };
-        if (contentType.isEmpty) {
-          throw const FormatException('Choose JPEG, PNG, or WebP images.');
-        }
-        final bytes = await file.readAsBytes();
-        if (bytes.length >= 8 * 1024 * 1024) {
-          throw const FormatException('Each image must be smaller than 8 MB.');
-        }
-        drafts.add(
-          _ProductImageDraft(
-            bytes: bytes,
-            extension: contentType == 'image/jpeg' ? 'jpg' : extension,
-            contentType: contentType,
-          ),
-        );
-      }
-      if (!mounted) return;
-      setState(() => _pendingImages.addAll(drafts));
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not choose image: $error')),
-        );
-      }
-    }
-  }
-
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     final values = <String, dynamic>{};
@@ -970,128 +579,13 @@ class _RecordFormState extends State<_RecordForm> {
         values[field.key] = _controllers[field.key]!.text.trim();
       }
     }
-    if (widget.spec.collection == 'products') {
-      values['imagePaths'] = List<String>.unmodifiable(_imagePaths);
-      values['imagePath'] = _imagePaths.firstOrNull ?? '';
-    }
-    if (widget.spec.collection == 'suppliers' ||
-        widget.spec.collection == 'customers') {
-      values['attachmentPath'] = _attachmentPath;
-      values['attachmentName'] = _attachmentName;
-    }
-    Navigator.pop(
-      context,
-      _MasterDataFormResult(
-        values: values,
-        imagePaths: List<String>.unmodifiable(_imagePaths),
-        originalImagePaths: List<String>.unmodifiable(_originalImagePaths),
-        pendingImages: List<_ProductImageDraft>.unmodifiable(_pendingImages),
-        attachmentPath: _originalAttachmentPath,
-        attachmentName: _attachmentName,
-        pendingDocument: _pendingDocument,
-      ),
-    );
+    Navigator.pop(context, _MasterDataFormResult(values: values));
   }
-}
-
-class _StoredDocumentDraft {
-  const _StoredDocumentDraft({
-    required this.bytes,
-    required this.fileName,
-    required this.extension,
-    required this.contentType,
-  });
-
-  final Uint8List bytes;
-  final String fileName;
-  final String extension;
-  final String contentType;
-}
-
-class _ProductImageDraft {
-  const _ProductImageDraft({
-    required this.bytes,
-    required this.extension,
-    required this.contentType,
-  });
-
-  final Uint8List bytes;
-  final String extension;
-  final String contentType;
 }
 
 class _MasterDataFormResult {
-  const _MasterDataFormResult({
-    required this.values,
-    required this.imagePaths,
-    required this.originalImagePaths,
-    required this.pendingImages,
-    required this.attachmentPath,
-    required this.attachmentName,
-    required this.pendingDocument,
-  });
-
+  const _MasterDataFormResult({required this.values});
   final Map<String, dynamic> values;
-  final List<String> imagePaths;
-  final List<String> originalImagePaths;
-  final List<_ProductImageDraft> pendingImages;
-  final String attachmentPath;
-  final String attachmentName;
-  final _StoredDocumentDraft? pendingDocument;
-}
-
-class _SecureStorageImage extends StatefulWidget {
-  const _SecureStorageImage({
-    required this.path,
-    required this.width,
-    required this.height,
-    required this.fallback,
-  });
-
-  final String path;
-  final double width;
-  final double height;
-  final Widget fallback;
-
-  @override
-  State<_SecureStorageImage> createState() => _SecureStorageImageState();
-}
-
-class _SecureStorageImageState extends State<_SecureStorageImage> {
-  late Future<Uint8List?> _image;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(covariant _SecureStorageImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.path != widget.path) _load();
-  }
-
-  void _load() => _image = FirebaseStorage.instance
-      .ref(widget.path)
-      .getData(8 * 1024 * 1024);
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: widget.width,
-    height: widget.height,
-    child: FutureBuilder<Uint8List?>(
-      future: _image,
-      builder: (context, snapshot) {
-        final bytes = snapshot.data;
-        if (bytes == null) return widget.fallback;
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.memory(bytes, fit: BoxFit.cover),
-        );
-      },
-    ),
-  );
 }
 
 bool _canWrite(AppRole role, String collection) => switch (collection) {

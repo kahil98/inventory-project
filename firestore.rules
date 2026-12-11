@@ -5,18 +5,202 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function userProfilePath(userId) {
+      return /databases/$(database)/documents/users/$(userId);
+    }
+
+    function isBootstrapAdministrator() {
+      return signedIn() && request.auth.token.email == 'kahilfadel98@gmail.com';
+    }
+
     function hasRole(role) {
-      return signedIn() && request.auth.token.role == role;
+      return signedIn() && (
+        (role == 'administrator' && isBootstrapAdministrator())
+        || (exists(userProfilePath(request.auth.uid))
+          && get(userProfilePath(request.auth.uid)).data.role == role
+          && get(userProfilePath(request.auth.uid)).data.active != false)
+        || (!exists(userProfilePath(request.auth.uid))
+          && request.auth.token.role == role)
+      );
     }
 
     function hasAnyRole(roles) {
       return signedIn() && (
-        request.auth.token.role == roles[0]
-        || (roles.size() > 1 && request.auth.token.role == roles[1])
-        || (roles.size() > 2 && request.auth.token.role == roles[2])
-        || (roles.size() > 3 && request.auth.token.role == roles[3])
-        || (roles.size() > 4 && request.auth.token.role == roles[4])
+        (roles.hasAny(['administrator']) && hasRole('administrator'))
+        || (roles.hasAny(['manager']) && hasRole('manager'))
+        || (roles.hasAny(['warehouse']) && hasRole('warehouse'))
+        || (roles.hasAny(['sales']) && hasRole('sales'))
+        || (roles.hasAny(['accountant']) && hasRole('accountant'))
       );
+    }
+
+    function validUserProfile(userId) {
+      return request.resource.data.keys().hasOnly([
+          'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 160
+        && request.resource.data.role in [
+          'administrator', 'manager', 'warehouse', 'sales', 'accountant'
+        ]
+        && request.resource.data.active == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.role == 'sales'
+          || request.resource.data.role == request.auth.token.role
+          || (userId == request.auth.uid
+            && isBootstrapAdministrator()
+            && request.resource.data.role == 'administrator'));
+    }
+
+    function stockTransactionPath(transactionId) {
+      return /databases/$(database)/documents/stock_transactions/$(transactionId);
+    }
+
+    function inventoryBalancePath(warehouseId, productId) {
+      return /databases/$(database)/documents/inventory_balances/$(warehouseId + '_' + productId);
+    }
+
+    function stockMovementPath(movementId) {
+      return /databases/$(database)/documents/stock_movements/$(movementId);
+    }
+
+    function transactionLineMatchesParent(operation, parent, index) {
+      return operation.items.size() <= index
+        || (operation.items[index].productId == parent.items[index].productId
+          && (operation.type == 'purchase'
+            ? operation.items[index].quantityChanged == parent.items[index].quantity
+            : (operation.type == 'sale'
+              ? operation.items[index].quantityChanged == -parent.items[index].quantity
+              : operation.items[index].quantityChanged == parent.items[index].quantity)));
+    }
+
+    function transactionItemsMatchParent(operation, parent) {
+      return operation.items is list
+        && parent.items is list
+        && operation.items.size() > 0
+        && operation.items.size() <= 6
+        && operation.items.size() == parent.items.size()
+        && transactionLineMatchesParent(operation, parent, 0)
+        && transactionLineMatchesParent(operation, parent, 1)
+        && transactionLineMatchesParent(operation, parent, 2)
+        && transactionLineMatchesParent(operation, parent, 3)
+        && transactionLineMatchesParent(operation, parent, 4)
+        && transactionLineMatchesParent(operation, parent, 5);
+    }
+
+    function transactionItemLinked(transactionId, operation, index) {
+      return operation.items.size() <= index
+        || (operation.items[index].itemIndex == index
+          && operation.items[index].movementId is string
+          && getAfter(inventoryBalancePath(
+            operation.warehouseId,
+            operation.items[index].productId
+          )).data.lastStockTransactionId == transactionId
+          && getAfter(inventoryBalancePath(
+            operation.warehouseId,
+            operation.items[index].productId
+          )).data.lastStockTransactionItemIndex == index);
+    }
+
+    function transactionItemsLinked(transactionId, operation) {
+      return transactionItemLinked(transactionId, operation, 0)
+        && transactionItemLinked(transactionId, operation, 1)
+        && transactionItemLinked(transactionId, operation, 2)
+        && transactionItemLinked(transactionId, operation, 3)
+        && transactionItemLinked(transactionId, operation, 4)
+        && transactionItemLinked(transactionId, operation, 5);
+    }
+
+    function stockTransactionItemMatches(transactionId, itemIndex, productId,
+        warehouseId, previousQuantity, nextQuantity) {
+      let transactionData = getAfter(stockTransactionPath(transactionId)).data;
+      return transactionData.createdBy == request.auth.uid
+        && transactionData.warehouseId == warehouseId
+        && transactionData.items is list
+        && itemIndex is int
+        && itemIndex >= 0
+        && itemIndex < transactionData.items.size()
+        && transactionData.items[itemIndex].productId == productId
+        && transactionData.items[itemIndex].previousQuantity == previousQuantity
+        && transactionData.items[itemIndex].newQuantity == nextQuantity
+        && transactionData.items[itemIndex].quantityChanged == nextQuantity - previousQuantity;
+    }
+
+    function stockTransactionLinkedToParent(transactionId, data) {
+      return (data.type == 'purchase'
+          && hasAnyRole(['administrator', 'manager'])
+          && transactionId == data.parentId
+          && getAfter(/databases/$(database)/documents/purchase_orders/$(data.parentId)).data.stockTransactionId == transactionId
+          && getAfter(/databases/$(database)/documents/purchase_orders/$(data.parentId)).data.status == 'Received'
+          && transactionItemsMatchParent(
+            data,
+            getAfter(/databases/$(database)/documents/purchase_orders/$(data.parentId)).data
+          ))
+        || (data.type == 'sale'
+          && hasAnyRole(['administrator', 'manager', 'sales'])
+          && transactionId == data.parentId
+          && getAfter(/databases/$(database)/documents/sales_invoices/$(data.parentId)).data.stockTransactionId == transactionId
+          && getAfter(/databases/$(database)/documents/sales_invoices/$(data.parentId)).data.stockConfirmed == true
+          && transactionItemsMatchParent(
+            data,
+            getAfter(/databases/$(database)/documents/sales_invoices/$(data.parentId)).data
+          ))
+        || (data.type == 'sale_reversal'
+          && hasAnyRole(['administrator', 'manager'])
+          && transactionId == data.parentId + '_reversal'
+          && getAfter(/databases/$(database)/documents/sales_invoices/$(data.parentId)).data.reversalTransactionId == transactionId
+          && getAfter(/databases/$(database)/documents/sales_invoices/$(data.parentId)).data.status == 'Cancelled'
+          && transactionItemsMatchParent(
+            data,
+            getAfter(/databases/$(database)/documents/sales_invoices/$(data.parentId)).data
+          ));
+    }
+
+    function stockMovementMatches(movementId, data) {
+      let operation = getAfter(stockTransactionPath(data.stockTransactionId)).data;
+      return operation.createdBy == request.auth.uid
+        && operation.warehouseId == data.warehouseId
+        && data.itemIndex is int
+        && data.itemIndex >= 0
+        && data.itemIndex < operation.items.size()
+        && operation.items[data.itemIndex].movementId == movementId
+        && operation.items[data.itemIndex].productId == data.productId
+        && operation.items[data.itemIndex].previousQuantity == data.previousQuantity
+        && operation.items[data.itemIndex].quantityChanged == data.quantityChanged
+        && operation.items[data.itemIndex].newQuantity == data.newQuantity
+        && ((operation.type == 'purchase' && data.type == 'goods_receipt')
+          || (operation.type == 'sale' && data.type == 'sale')
+          || (operation.type == 'sale_reversal' && data.type == 'sale_reversal'));
+    }
+
+    function validBalanceMovement(balanceId, productId, warehouseId,
+        previousQuantity, previousReserved) {
+      let transactionId = request.resource.data.lastStockTransactionId;
+      let itemIndex = request.resource.data.lastStockTransactionItemIndex;
+      return balanceId == warehouseId + '_' + productId
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.onHand is int
+        && request.resource.data.reserved is int
+        && request.resource.data.averageCostMinor is int
+        && request.resource.data.inventoryValueMinor is int
+        && request.resource.data.currency == 'USD'
+        && request.resource.data.onHand >= 0
+        && request.resource.data.reserved >= 0
+        && request.resource.data.averageCostMinor >= 0
+        && request.resource.data.inventoryValueMinor >= 0
+        && request.resource.data.reserved == previousReserved
+        && request.resource.data.lastStockTransactionItemIndex is int
+        && stockTransactionItemMatches(
+          transactionId,
+          itemIndex,
+          productId,
+          warehouseId,
+          previousQuantity,
+          request.resource.data.onHand
+        );
     }
 
     function recordMetadataValid() {
@@ -66,10 +250,36 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if signedIn() && (request.auth.uid == userId || hasRole('administrator'));
+      allow get: if signedIn()
+        && (request.auth.uid == userId || hasRole('administrator'));
       allow list: if hasRole('administrator');
-      // Identity and role changes are made only by privileged server code.
-      allow create, update, delete: if false;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && validUserProfile(userId);
+      allow update: if (hasRole('administrator')
+          && request.resource.data.keys().hasOnly([
+            'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.email == resource.data.email
+          && (request.resource.data.displayName == null
+            || (request.resource.data.displayName is string
+              && request.resource.data.displayName.size() <= 160))
+          && request.resource.data.role in [
+            'administrator', 'manager', 'warehouse', 'sales', 'accountant'
+          ]
+          && request.resource.data.active is bool
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time)
+        || (signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'email', 'displayName', 'updatedAt'
+          ])
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() <= 160
+          && request.resource.data.updatedAt == request.time);
+      allow delete: if false;
     }
 
     match /audit_logs/{entryId} {
@@ -205,7 +415,32 @@ service cloud.firestore {
 
     match /inventory_balances/{balanceId} {
       allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
-      allow write: if false;
+      allow create: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales'])
+        && request.resource.data.productId is string
+        && request.resource.data.warehouseId is string
+        && validBalanceMovement(
+          balanceId,
+          request.resource.data.productId,
+          request.resource.data.warehouseId,
+          0,
+          0
+        );
+      allow update: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'productId', 'warehouseId', 'onHand', 'reserved', 'averageCostMinor',
+          'inventoryValueMinor', 'currency', 'lastStockTransactionId',
+          'lastStockTransactionItemIndex', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.productId == resource.data.productId
+        && request.resource.data.warehouseId == resource.data.warehouseId
+        && validBalanceMovement(
+          balanceId,
+          resource.data.productId,
+          resource.data.warehouseId,
+          resource.data.onHand,
+          resource.data.reserved
+        );
+      allow delete: if false;
     }
 
     match /warehouses/{warehouseId} {
@@ -215,7 +450,24 @@ service cloud.firestore {
 
     match /settings/{settingId} {
       allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
-      allow write: if false;
+      allow create, update: if settingId == 'business_profile'
+        && hasRole('administrator')
+        && request.resource.data.keys().hasOnly([
+          'businessName', 'address', 'phone', 'email', 'taxRegistrationNumber',
+          'invoiceNumberPrefix', 'purchaseOrderNumberPrefix', 'defaultTaxRateBps',
+          'logoPath', 'defaultPaymentTerms', 'defaultCurrency', 'language',
+          'lowStockThreshold', 'exchangeRatesMicros', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.defaultTaxRateBps is int
+        && request.resource.data.defaultTaxRateBps >= 0
+        && request.resource.data.defaultTaxRateBps <= 100000
+        && request.resource.data.lowStockThreshold is int
+        && request.resource.data.lowStockThreshold >= 0
+        && request.resource.data.defaultCurrency in ['USD', 'CNY', 'EUR', 'LBP']
+        && request.resource.data.language in ['en', 'ar'];
+      allow delete: if false;
     }
 
     match /notifications/{notificationId} {
@@ -225,7 +477,45 @@ service cloud.firestore {
 
     match /purchase_orders/{orderId} {
       allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
-      allow write: if false;
+      allow create: if hasAnyRole(['administrator', 'manager'])
+        && request.resource.data.status == 'Received'
+        && request.resource.data.stockTransactionId == orderId
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 6
+        && request.resource.data.supplierId is string
+        && request.resource.data.number is string
+        && request.resource.data.totalMinor is int
+        && request.resource.data.totalMinor >= 0
+        && request.resource.data.amountPaidMinor == 0
+        && request.resource.data.remainingMinor == request.resource.data.totalMinor
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.receivedBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.receivedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && getAfter(stockTransactionPath(orderId)).data.type == 'purchase'
+        && getAfter(stockTransactionPath(orderId)).data.parentId == orderId
+        && transactionItemsLinked(
+          orderId,
+          getAfter(stockTransactionPath(orderId)).data
+        );
+      allow update: if hasAnyRole(['administrator', 'manager', 'accountant'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'amountPaidMinor', 'remainingMinor', 'paymentStatus', 'lastPaymentId',
+          'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.amountPaidMinor is int
+        && request.resource.data.amountPaidMinor > resource.data.amountPaidMinor
+        && request.resource.data.remainingMinor == resource.data.remainingMinor
+          - (request.resource.data.amountPaidMinor - resource.data.amountPaidMinor)
+        && request.resource.data.paymentStatus in ['Partially Paid', 'Paid']
+        && getAfter(/databases/$(database)/documents/supplier_payments/$(request.resource.data.lastPaymentId)).data.purchaseOrderId == orderId
+        && getAfter(/databases/$(database)/documents/supplier_payments/$(request.resource.data.lastPaymentId)).data.amountMinor == request.resource.data.amountPaidMinor - resource.data.amountPaidMinor;
+      allow delete: if false;
     }
 
     match /shipments/{shipmentId} {
@@ -235,12 +525,42 @@ service cloud.firestore {
 
     match /goods_receipts/{receiptId} {
       allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
-      allow write: if false;
+      allow create: if hasAnyRole(['administrator', 'manager'])
+        && receiptId == request.resource.data.purchaseOrderId
+        && request.resource.data.receivedBy == request.auth.uid
+        && request.resource.data.receivedAt == request.time
+        && getAfter(/databases/$(database)/documents/purchase_orders/$(request.resource.data.purchaseOrderId)).data.status == 'Received';
+      allow update, delete: if false;
     }
 
     match /stock_movements/{movementId} {
       allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
-      allow write: if false;
+      allow create: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales'])
+        && request.resource.data.keys().hasOnly([
+          'productId', 'warehouseId', 'type', 'previousQuantity',
+          'quantityChanged', 'newQuantity', 'unitCostMinor', 'currency',
+          'purchaseOrderId', 'goodsReceiptId', 'invoiceId', 'stockTransactionId',
+          'itemIndex', 'userId', 'createdBy', 'reason', 'createdAt'
+        ])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && stockMovementMatches(movementId, request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /stock_transactions/{transactionId} {
+      allow read: if hasRole('administrator');
+      allow create: if request.resource.data.keys().hasOnly([
+          'type', 'parentId', 'warehouseId', 'items', 'createdBy', 'createdAt'
+        ])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 6
+        && stockTransactionLinkedToParent(transactionId, request.resource.data);
+      allow update, delete: if false;
     }
 
     match /stock_operations/{operationId} {
@@ -250,7 +570,19 @@ service cloud.firestore {
 
     match /supplier_payments/{paymentId} {
       allow read: if hasAnyRole(['administrator', 'manager', 'accountant']);
-      allow write: if false;
+      allow create: if hasAnyRole(['administrator', 'manager', 'accountant'])
+        && request.resource.data.keys().hasOnly([
+          'purchaseOrderId', 'orderNumber', 'supplierId', 'supplierName',
+          'amountMinor', 'currency', 'exchangeRateMicros', 'paymentMethod',
+          'reference', 'notes', 'paymentDate', 'createdBy', 'createdAt'
+        ])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.paymentDate == request.time
+        && request.resource.data.amountMinor is int
+        && request.resource.data.amountMinor > 0
+        && getAfter(/databases/$(database)/documents/purchase_orders/$(request.resource.data.purchaseOrderId)).data.lastPaymentId == paymentId;
+      allow update, delete: if false;
     }
 
     match /supplier_refunds/{refundId} {
@@ -260,12 +592,100 @@ service cloud.firestore {
 
     match /sales_invoices/{invoiceId} {
       allow read: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
-      allow write: if false;
+      allow create: if hasAnyRole(['administrator', 'manager', 'sales'])
+        && request.resource.data.keys().hasOnly([
+          'number', 'customerId', 'warehouseId', 'customerName', 'invoiceDate',
+          'dueDate', 'paymentTerms', 'currency', 'exchangeRateMicros', 'status',
+          'items', 'subtotalMinor', 'discountMinor', 'taxMinor',
+          'additionalChargesMinor', 'totalMinor', 'amountPaidMinor',
+          'remainingMinor', 'costOfGoodsMinor', 'grossProfitMinor',
+          'stockConfirmed', 'notes', 'terms', 'createdBy', 'createdAt',
+          'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.status == 'Draft'
+        && request.resource.data.stockConfirmed == false
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 6
+        && request.resource.data.totalMinor is int
+        && request.resource.data.totalMinor >= 0
+        && request.resource.data.amountPaidMinor == 0
+        && request.resource.data.remainingMinor == request.resource.data.totalMinor
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow update: if (hasAnyRole(['administrator', 'manager', 'sales'])
+          && resource.data.status == 'Draft'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'items', 'status', 'stockConfirmed', 'stockTransactionId',
+            'confirmedBy', 'confirmedAt', 'costOfGoodsMinor',
+            'grossProfitMinor', 'remainingMinor', 'updatedBy', 'updatedAt'
+          ])
+          && request.resource.data.status in ['Unpaid', 'Partially Paid', 'Paid']
+          && request.resource.data.stockConfirmed == true
+          && request.resource.data.stockTransactionId == invoiceId
+          && request.resource.data.confirmedBy == request.auth.uid
+          && request.resource.data.confirmedAt == request.time
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && getAfter(stockTransactionPath(invoiceId)).data.type == 'sale'
+          && transactionItemsLinked(invoiceId, getAfter(stockTransactionPath(invoiceId)).data))
+        || (hasAnyRole(['administrator', 'manager'])
+          && request.resource.data.status == 'Cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'cancellationReason', 'stockReversed',
+            'reversalTransactionId', 'cancelledBy', 'cancelledAt',
+            'updatedBy', 'updatedAt'
+          ])
+          && resource.data.amountPaidMinor == 0
+          && request.resource.data.cancelledBy == request.auth.uid
+          && request.resource.data.cancelledAt == request.time
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && ((resource.data.stockConfirmed != true
+              && request.resource.data.stockReversed == false)
+            || (resource.data.stockConfirmed == true
+              && request.resource.data.stockReversed == true
+              && request.resource.data.reversalTransactionId == invoiceId + '_reversal'
+              && getAfter(stockTransactionPath(request.resource.data.reversalTransactionId)).data.type == 'sale_reversal'
+              && transactionItemsLinked(
+                request.resource.data.reversalTransactionId,
+                getAfter(stockTransactionPath(request.resource.data.reversalTransactionId)).data
+              ))))
+        || (hasAnyRole(['administrator', 'manager', 'sales', 'accountant'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'amountPaidMinor', 'remainingMinor', 'status', 'lastPaymentId',
+            'updatedBy', 'updatedAt'
+          ])
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.amountPaidMinor > resource.data.amountPaidMinor
+          && request.resource.data.amountPaidMinor <= resource.data.totalMinor
+          && request.resource.data.remainingMinor == resource.data.remainingMinor
+            - (request.resource.data.amountPaidMinor - resource.data.amountPaidMinor)
+          && request.resource.data.remainingMinor >= 0
+          && request.resource.data.status in ['Partially Paid', 'Paid']
+          && getAfter(/databases/$(database)/documents/customer_payments/$(request.resource.data.lastPaymentId)).data.invoiceId == invoiceId
+          && getAfter(/databases/$(database)/documents/customer_payments/$(request.resource.data.lastPaymentId)).data.amountMinor == request.resource.data.amountPaidMinor - resource.data.amountPaidMinor);
+      allow delete: if false;
     }
 
     match /customer_payments/{paymentId} {
       allow read: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
-      allow write: if false;
+      allow create: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant'])
+        && request.resource.data.keys().hasOnly([
+          'invoiceId', 'invoiceNumber', 'customerId', 'customerName',
+          'amountMinor', 'currency', 'exchangeRateMicros', 'paymentMethod',
+          'reference', 'notes', 'paymentDate', 'createdBy', 'createdAt'
+        ])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.paymentDate == request.time
+        && request.resource.data.amountMinor is int
+        && request.resource.data.amountMinor > 0
+        && getAfter(/databases/$(database)/documents/sales_invoices/$(request.resource.data.invoiceId)).data.lastPaymentId == paymentId;
+      allow update, delete: if false;
     }
 
     match /customer_refunds/{refundId} {

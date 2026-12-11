@@ -1,8 +1,4 @@
-import 'dart:typed_data';
-
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/money_amount.dart';
@@ -103,9 +99,6 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
     text: '${widget.initial['lowStockThreshold'] ?? 0}',
   );
   final Map<String, TextEditingController> _exchangeRates = {};
-  String _logoPath = '';
-  String _originalLogoPath = '';
-  _BusinessLogoDraft? _pendingLogo;
   String _currency = 'USD';
   String _language = 'en';
   bool _saving = false;
@@ -113,8 +106,6 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
   @override
   void initState() {
     super.initState();
-    _logoPath = widget.initial['logoPath'] as String? ?? '';
-    _originalLogoPath = _logoPath;
     final initialCurrency = widget.initial['defaultCurrency'];
     if (initialCurrency is String &&
         ['USD', 'CNY', 'EUR', 'LBP'].contains(initialCurrency)) {
@@ -159,22 +150,8 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
       final value = _exchangeRates[code]!.text.trim();
       if (value.isNotEmpty) rates[code] = parseMicros(value)!;
     }
-    String? uploadedLogoPath;
-    var targetLogoPath = _logoPath;
-    var cleanupWarning = false;
     setState(() => _saving = true);
     try {
-      if (_pendingLogo != null) {
-        uploadedLogoPath =
-            'business_assets/${DateTime.now().microsecondsSinceEpoch}.${_pendingLogo!.extension}';
-        targetLogoPath = uploadedLogoPath;
-        await FirebaseStorage.instance
-            .ref(uploadedLogoPath)
-            .putData(
-              _pendingLogo!.bytes,
-              SettableMetadata(contentType: _pendingLogo!.contentType),
-            );
-      }
       await ref.read(settingsRepositoryProvider).save({
         'businessName': _name.text.trim(),
         'address': _address.text.trim(),
@@ -186,44 +163,18 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
             .trim()
             .toUpperCase(),
         'defaultTaxRateBps': _parseTaxRateBps(_taxRate.text)!,
-        'logoPath': targetLogoPath,
+        'logoPath': '',
         'defaultPaymentTerms': _terms.text.trim(),
         'defaultCurrency': _currency,
         'language': _language,
         'lowStockThreshold': int.parse(_threshold.text),
         'exchangeRatesMicros': rates,
       });
-      if (_originalLogoPath.isNotEmpty && _originalLogoPath != targetLogoPath) {
-        try {
-          await FirebaseStorage.instance.ref(_originalLogoPath).delete();
-        } catch (_) {
-          cleanupWarning = true;
-        }
-      }
       if (mounted) {
-        setState(() {
-          _logoPath = targetLogoPath;
-          _originalLogoPath = targetLogoPath;
-          _pendingLogo = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              cleanupWarning
-                  ? 'Settings saved; the previous logo could not be removed.'
-                  : 'Settings saved.',
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: const Text('Settings saved.')));
       }
     } catch (error) {
-      if (uploadedLogoPath != null) {
-        try {
-          await FirebaseStorage.instance.ref(uploadedLogoPath).delete();
-        } catch (_) {
-          // The settings save error is the relevant message if cleanup fails.
-        }
-      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not save settings: $error')),
@@ -244,100 +195,6 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
   String? _validateTaxRate(String? value) => _parseTaxRateBps(value) == null
       ? 'Enter a rate from 0 to 1000 with up to 2 decimals.'
       : null;
-
-  Widget _logoField() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('Business logo', style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          if (_pendingLogo != null)
-            Image.memory(
-              _pendingLogo!.bytes,
-              width: 100,
-              height: 64,
-              fit: BoxFit.contain,
-            )
-          else if (_logoPath.isNotEmpty)
-            _BusinessLogoPreview(path: _logoPath)
-          else
-            const SizedBox(
-              width: 100,
-              height: 64,
-              child: Icon(Icons.business_outlined, size: 36),
-            ),
-          const SizedBox(width: 12),
-          OutlinedButton.icon(
-            onPressed: _pickLogo,
-            icon: const Icon(Icons.upload_outlined),
-            label: Text(
-              _logoPath.isEmpty && _pendingLogo == null
-                  ? 'Choose logo'
-                  : 'Replace logo',
-            ),
-          ),
-          if (_logoPath.isNotEmpty || _pendingLogo != null)
-            TextButton.icon(
-              onPressed: () => setState(() {
-                _logoPath = '';
-                _pendingLogo = null;
-              }),
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('Remove'),
-            ),
-        ],
-      ),
-      const SizedBox(height: 4),
-      Text(
-        'PNG or JPEG; maximum 8 MB. The logo appears on generated PDFs.',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-    ],
-  );
-
-  Future<void> _pickLogo() async {
-    try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1200,
-        maxHeight: 1200,
-        imageQuality: 90,
-      );
-      if (file == null) return;
-      final extension = file.name.split('.').last.toLowerCase();
-      final contentType = switch ((file.mimeType ?? '').toLowerCase()) {
-        'image/jpeg' => 'image/jpeg',
-        'image/png' => 'image/png',
-        _ => switch (extension) {
-          'jpg' || 'jpeg' => 'image/jpeg',
-          'png' => 'image/png',
-          _ => '',
-        },
-      };
-      if (contentType.isEmpty) {
-        throw const FormatException('Choose a PNG or JPEG image.');
-      }
-      final bytes = await file.readAsBytes();
-      if (bytes.length >= 8 * 1024 * 1024) {
-        throw const FormatException('The logo must be smaller than 8 MB.');
-      }
-      if (!mounted) return;
-      setState(() {
-        _pendingLogo = _BusinessLogoDraft(
-          bytes: bytes,
-          extension: contentType == 'image/jpeg' ? 'jpg' : 'png',
-          contentType: contentType,
-        );
-      });
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not choose logo: $error')),
-        );
-      }
-    }
-  }
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -360,8 +217,6 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _logoField(),
-                const SizedBox(height: 16),
                 TextFormField(
                   controller: _name,
                   decoration: const InputDecoration(labelText: 'Business name'),
@@ -566,51 +421,5 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
         ),
       ),
     ],
-  );
-}
-
-class _BusinessLogoDraft {
-  const _BusinessLogoDraft({
-    required this.bytes,
-    required this.extension,
-    required this.contentType,
-  });
-
-  final Uint8List bytes;
-  final String extension;
-  final String contentType;
-}
-
-class _BusinessLogoPreview extends StatefulWidget {
-  const _BusinessLogoPreview({required this.path});
-  final String path;
-
-  @override
-  State<_BusinessLogoPreview> createState() => _BusinessLogoPreviewState();
-}
-
-class _BusinessLogoPreviewState extends State<_BusinessLogoPreview> {
-  late Future<Uint8List?> _bytes;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  void _load() => _bytes = FirebaseStorage.instance
-      .ref(widget.path)
-      .getData(8 * 1024 * 1024);
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 100,
-    height: 64,
-    child: FutureBuilder<Uint8List?>(
-      future: _bytes,
-      builder: (context, snapshot) => snapshot.data == null
-          ? const Icon(Icons.broken_image_outlined, size: 32)
-          : Image.memory(snapshot.data!, fit: BoxFit.contain),
-    ),
   );
 }

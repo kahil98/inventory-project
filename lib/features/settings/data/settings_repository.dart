@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:firebase_auth/firebase_auth.dart';
 
 final businessSettingsProvider = StreamProvider(
   (ref) => FirebaseFirestore.instance
@@ -10,15 +11,15 @@ final businessSettingsProvider = StreamProvider(
 );
 
 final settingsRepositoryProvider = Provider(
-  (ref) => SettingsRepository(FirebaseFunctions.instance),
+  (ref) => SettingsRepository(FirebaseFirestore.instance),
 );
 
 class SettingsRepository {
-  const SettingsRepository(this._functions);
-  final FirebaseFunctions _functions;
+  const SettingsRepository(this._firestore);
+  final FirebaseFirestore _firestore;
 
   Future<Map<String, dynamic>> load() async {
-    final snapshot = await FirebaseFirestore.instance
+    final snapshot = await _firestore
         .collection('settings')
         .doc('business_profile')
         .get();
@@ -26,6 +27,12 @@ class SettingsRepository {
   }
 
   Future<void> save(Map<String, dynamic> values) async {
-    await _functions.httpsCallable('saveBusinessSettings').call(values);
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Sign in to save settings.');
+    await _firestore.collection('settings').doc('business_profile').set({
+      ...values,
+      'updatedBy': user.uid,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 }

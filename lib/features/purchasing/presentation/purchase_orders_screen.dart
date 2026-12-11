@@ -8,7 +8,6 @@ import '../../../core/services/export_service.dart';
 import '../../../core/utils/money_amount.dart';
 import '../../../core/widgets/app_shell.dart';
 import '../../../core/widgets/barcode_scanner_dialog.dart';
-import '../../../core/widgets/cloud_document_attachment_actions.dart';
 import '../../authentication/data/auth_repository.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../catalog/presentation/master_data_screen.dart';
@@ -72,7 +71,7 @@ class _PurchaseOrderList extends ConsumerWidget {
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const Text(
-                    'Record what you buy. Stock increases when the goods are received.',
+                    'Record a purchase and the stock updates immediately.',
                   ),
                 ],
               ),
@@ -116,9 +115,6 @@ class _OrderCard extends ConsumerWidget {
     final paymentStatus = data['paymentStatus'] as String? ?? 'Unpaid';
     final canManage = {AppRole.administrator, AppRole.manager}.contains(role);
     final canPay = canManage || role == AppRole.accountant;
-    final payments = canPay
-        ? (ref.watch(supplierPaymentsProvider).asData?.value ?? const [])
-        : const [];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -151,48 +147,6 @@ class _OrderCard extends ConsumerWidget {
               alignment: WrapAlignment.end,
               spacing: 8,
               children: [
-                CloudDocumentAttachmentActions(
-                  documentId: order.id,
-                  documentIdField: 'orderId',
-                  storageFolder: 'purchase_documents',
-                  saveCallable: 'savePurchaseOrderAttachment',
-                  attachmentPath: data['attachmentPath'] as String? ?? '',
-                  attachmentName: data['attachmentName'] as String? ?? '',
-                  canUpload: canManage,
-                ),
-                for (final payment in payments.where((payment) {
-                  final paymentData = payment.data();
-                  return paymentData['purchaseOrderId'] == order.id &&
-                      (paymentData['attachmentPath'] as String? ?? '')
-                          .isNotEmpty;
-                }))
-                  CloudDocumentAttachmentActions(
-                    documentId: payment.id,
-                    documentIdField: 'paymentId',
-                    storageFolder: 'supplier_payment_documents',
-                    saveCallable: 'saveSupplierPaymentAttachment',
-                    attachmentPath:
-                        payment.data()['attachmentPath'] as String? ?? '',
-                    attachmentName:
-                        payment.data()['attachmentName'] as String? ?? '',
-                    canUpload: canPay,
-                  ),
-                if (canPay &&
-                    (data['amountPaidMinor'] as num? ?? 0) > 0 &&
-                    status != 'Cancelled')
-                  OutlinedButton.icon(
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) => _SupplierRefundDialog(
-                        orderId: order.id,
-                        currency: currency,
-                        paidMinor:
-                            (data['amountPaidMinor'] as num?)?.toInt() ?? 0,
-                      ),
-                    ),
-                    icon: const Icon(Icons.currency_exchange_outlined),
-                    label: const Text('Record supplier refund'),
-                  ),
                 IconButton(
                   tooltip: 'Export purchase order PDF',
                   onPressed: () => _run(
@@ -280,29 +234,6 @@ class _OrderCard extends ConsumerWidget {
                   }),
                   icon: const Icon(Icons.table_view_outlined),
                 ),
-                if (canManage && status == 'Draft')
-                  OutlinedButton(
-                    onPressed: () => _run(
-                      context,
-                      ref,
-                      () => ref
-                          .read(purchasingRepositoryProvider)
-                          .updateOrderStatus(order.id, 'Ordered'),
-                    ),
-                    child: const Text('Place order'),
-                  ),
-                if (canManage &&
-                    status == 'Draft' &&
-                    (data['amountPaidMinor'] as num? ?? 0) == 0)
-                  OutlinedButton.icon(
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) =>
-                          _PurchaseOrderForm(orderId: order.id, initial: data),
-                    ),
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit draft'),
-                  ),
                 if (canManage)
                   OutlinedButton.icon(
                     onPressed: () => showDialog<void>(
@@ -325,40 +256,6 @@ class _OrderCard extends ConsumerWidget {
                     icon: const Icon(Icons.payments_outlined),
                     label: const Text('Record payment'),
                   ),
-                if (canManage &&
-                    !['Cancelled', 'Completed', 'Received'].contains(status))
-                  PopupMenuButton<String>(
-                    tooltip: 'More actions',
-                    onSelected: (next) => _run(
-                      context,
-                      ref,
-                      () => ref
-                          .read(purchasingRepositoryProvider)
-                          .updateOrderStatus(order.id, next),
-                    ),
-                    itemBuilder: (_) => [
-                      if (status == 'Draft')
-                        const PopupMenuItem(
-                          value: 'Pending Approval',
-                          child: Text('Submit for approval'),
-                        ),
-                      if (['Ordered', 'Partially Received'].contains(status))
-                        const PopupMenuItem(
-                          value: 'Preparing',
-                          child: Text('Mark preparing'),
-                        ),
-                      if (['Ordered', 'Preparing'].contains(status))
-                        const PopupMenuItem(
-                          value: 'Shipped',
-                          child: Text('Mark shipped'),
-                        ),
-                      if (status != 'Partially Received')
-                        const PopupMenuItem(
-                          value: 'Cancelled',
-                          child: Text('Cancel order'),
-                        ),
-                    ],
-                  ),
               ],
             ),
           ],
@@ -369,8 +266,7 @@ class _OrderCard extends ConsumerWidget {
 }
 
 class _PurchaseOrderForm extends ConsumerStatefulWidget {
-  const _PurchaseOrderForm({this.orderId, this.initial});
-  final String? orderId;
+  const _PurchaseOrderForm({this.initial});
   final Map<String, dynamic>? initial;
   @override
   ConsumerState<_PurchaseOrderForm> createState() => _PurchaseOrderFormState();
@@ -425,7 +321,7 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
         initial['items'] as List<dynamic>? ?? const [],
       )) {
         final line = _PurchaseLineInput();
-        line.productId = item['productId'] as String? ?? item['sku'] as String?;
+        line.productId = item['productId'] as String?;
         line.quantity.text = '${item['quantity'] ?? 1}';
         line.price.text = minorUnitsText(item['unitPriceMinor']);
         line.discount.text = minorUnitsText(item['discountMinor']);
@@ -563,25 +459,18 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
         'paymentDueDate': _paymentDueDate?.toIso8601String(),
       };
       final repository = ref.read(purchasingRepositoryProvider);
-      final result = widget.orderId == null
-          ? await repository.createPurchaseOrder(payload)
-          : await repository.updateDraft({
-              ...payload,
-              'orderId': widget.orderId,
-            });
+      final result = await repository.createPurchaseOrder(payload);
       if (!mounted) return;
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '${widget.orderId == null ? 'Created' : 'Updated'} ${result['number']}.',
+            'Purchase ${result['number']} recorded; stock updated.',
           ),
         ),
       );
     } catch (e) {
-      _message(
-        'Could not ${widget.orderId == null ? 'save' : 'update'} order: $e',
-      );
+      _message('Could not record purchase: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -621,9 +510,7 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
               .toList();
           return AlertDialog(
             title: Text(
-              widget.orderId != null
-                  ? 'Edit draft purchase order'
-                  : widget.initial != null
+              widget.initial != null
                   ? 'Duplicate purchase order'
                   : 'Record a purchase',
             ),
@@ -899,15 +786,17 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
                         ),
                         const SizedBox(height: 10),
                       ],
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () =>
-                              setState(() => _lines.add(_PurchaseLineInput())),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Add item'),
+                      if (_lines.length < 6)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => setState(
+                              () => _lines.add(_PurchaseLineInput()),
+                            ),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add item'),
+                          ),
                         ),
-                      ),
                       const Divider(),
                       Row(
                         children: [
@@ -978,7 +867,9 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : Text(
-                        widget.orderId == null ? 'Save draft' : 'Update draft',
+                        widget.initial == null
+                            ? 'Record purchase'
+                            : 'Duplicate purchase',
                       ),
               ),
             ],
@@ -1049,7 +940,6 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
   final _amount = TextEditingController();
   final _reference = TextEditingController();
   late final String _idempotencyKey = _newPaymentKey();
-  PendingCloudAttachment? _attachment;
   String _method = 'Bank Transfer';
   bool _busy = false;
   @override
@@ -1091,29 +981,6 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
           controller: _reference,
           decoration: const InputDecoration(labelText: 'Reference'),
         ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              TextButton.icon(
-                onPressed: _busy ? null : _pickAttachment,
-                icon: const Icon(Icons.attach_file_outlined),
-                label: Text(
-                  _attachment == null ? 'Add proof' : 'Replace proof',
-                ),
-              ),
-              if (_attachment != null) ...[
-                Text(_attachment!.name),
-                IconButton(
-                  tooltip: 'Remove proof',
-                  onPressed: _busy ? null : _removeAttachment,
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ],
-          ),
-        ),
       ],
     ),
     actions: [
@@ -1147,8 +1014,6 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
             paymentMethod: _method,
             idempotencyKey: _idempotencyKey,
             reference: _reference.text,
-            attachmentPath: _attachment?.path ?? '',
-            attachmentName: _attachment?.name ?? '',
           );
       if (mounted) {
         Navigator.pop(context);
@@ -1164,42 +1029,7 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
     }
   }
 
-  Future<void> _pickAttachment() async {
-    try {
-      final picked = await pickCloudAttachmentForRecord(
-        storageFolder: 'supplier_payment_documents',
-        recordId: _idempotencyKey,
-      );
-      if (picked == null) return;
-      final old = _attachment;
-      setState(() => _attachment = picked);
-      if (old != null) await deleteCloudAttachment(old.path);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not add proof: $error')));
-      }
-    }
-  }
-
-  Future<void> _removeAttachment() async {
-    final old = _attachment;
-    setState(() => _attachment = null);
-    if (old != null) {
-      try {
-        await deleteCloudAttachment(old.path);
-      } catch (_) {}
-    }
-  }
-
   Future<void> _cancel() async {
-    final old = _attachment;
-    if (old != null) {
-      try {
-        await deleteCloudAttachment(old.path);
-      } catch (_) {}
-    }
     if (mounted) Navigator.pop(context);
   }
 }

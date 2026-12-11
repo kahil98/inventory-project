@@ -1,14 +1,10 @@
-import 'dart:math';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/app_shell.dart';
-import '../../../core/widgets/barcode_scanner_dialog.dart';
 import '../../authentication/data/auth_repository.dart';
 import '../../authentication/domain/app_role.dart';
-import '../data/inventory_repository.dart';
 import '../../settings/data/settings_repository.dart';
 
 final inventoryProductsProvider = StreamProvider(
@@ -53,13 +49,7 @@ class InventoryScreen extends ConsumerWidget {
             title: 'Inventory',
             role: value,
             selectedRoute: '/inventory',
-            child: _InventoryContent(
-              canWrite: {
-                AppRole.administrator,
-                AppRole.manager,
-                AppRole.warehouse,
-              }.contains(value),
-            ),
+            child: const _InventoryContent(),
           );
         }
         return const Scaffold(
@@ -71,9 +61,7 @@ class InventoryScreen extends ConsumerWidget {
 }
 
 class _InventoryContent extends ConsumerWidget {
-  const _InventoryContent({required this.canWrite});
-  final bool canWrite;
-
+  const _InventoryContent();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final products = ref.watch(inventoryProductsProvider);
@@ -149,17 +137,11 @@ class _InventoryContent extends ConsumerWidget {
               'Inventory',
               style: Theme.of(context).textTheme.headlineMedium,
             ),
-            if (canWrite)
-              FilledButton.icon(
-                onPressed: () => _openStockOperation(context, ref),
-                icon: const Icon(Icons.tune),
-                label: const Text('Stock operation'),
-              ),
           ],
         ),
         const SizedBox(height: 8),
         const Text(
-          'Live stock balances by product and warehouse. Goods receipts and adjustments post through audited server workflows.',
+          'Live stock balances. Purchases add stock when recorded, and confirmed sales deduct stock automatically.',
         ),
         const SizedBox(height: 20),
         Wrap(
@@ -257,253 +239,6 @@ class _InventoryContent extends ConsumerWidget {
       ],
     );
   }
-
-  Future<void> _openStockOperation(BuildContext context, WidgetRef ref) async {
-    final products =
-        ref.read(inventoryProductsProvider).asData?.value ??
-        <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-    if (products.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add a product before changing stock.')),
-      );
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _StockOperationDialog(products: products),
-    );
-  }
-}
-
-class _StockOperationDialog extends ConsumerStatefulWidget {
-  const _StockOperationDialog({required this.products});
-  final List<QueryDocumentSnapshot<Map<String, dynamic>>> products;
-  @override
-  ConsumerState<_StockOperationDialog> createState() =>
-      _StockOperationDialogState();
-}
-
-class _StockOperationDialogState extends ConsumerState<_StockOperationDialog> {
-  final _quantity = TextEditingController(text: '1');
-  final _counted = TextEditingController(text: '0');
-  final _unitCost = TextEditingController(text: '0');
-  final _warehouse = TextEditingController(text: 'default');
-  final _targetWarehouse = TextEditingController();
-  final _reason = TextEditingController();
-  final _notes = TextEditingController();
-  late final String _operationId = _newOperationId();
-  String? _productId;
-  String _type = 'intake';
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _quantity.dispose();
-    _counted.dispose();
-    _unitCost.dispose();
-    _warehouse.dispose();
-    _targetWarehouse.dispose();
-    _reason.dispose();
-    _notes.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Stock operation'),
-    content: SizedBox(
-      width: 500,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _productId,
-                    decoration: const InputDecoration(labelText: 'Product'),
-                    items: widget.products
-                        .where((doc) => doc.data()['active'] != false)
-                        .map(
-                          (doc) => DropdownMenuItem(
-                            value: doc.id,
-                            child: Text(
-                              '${doc.data()['name'] ?? 'Unnamed product'}',
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _productId = v),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Scan product barcode',
-                  onPressed: _busy ? null : _scanProduct,
-                  icon: const Icon(Icons.qr_code_scanner_outlined),
-                ),
-              ],
-            ),
-            DropdownButtonFormField<String>(
-              initialValue: _type,
-              decoration: const InputDecoration(labelText: 'Operation'),
-              items: const [
-                DropdownMenuItem(value: 'intake', child: Text('Stock intake')),
-                DropdownMenuItem(
-                  value: 'deduction',
-                  child: Text('Stock deduction'),
-                ),
-                DropdownMenuItem(
-                  value: 'adjustment',
-                  child: Text('Count adjustment'),
-                ),
-                DropdownMenuItem(value: 'damage', child: Text('Damaged stock')),
-                DropdownMenuItem(value: 'loss', child: Text('Lost stock')),
-                DropdownMenuItem(
-                  value: 'reserve',
-                  child: Text('Reserve stock'),
-                ),
-                DropdownMenuItem(
-                  value: 'release',
-                  child: Text('Release reserved stock'),
-                ),
-                DropdownMenuItem(
-                  value: 'transfer',
-                  child: Text('Transfer warehouse'),
-                ),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _type = v);
-              },
-            ),
-            if (_type == 'adjustment')
-              _input(_counted, 'Counted stock quantity')
-            else
-              _input(_quantity, 'Quantity', min: 1),
-            if (_type == 'intake')
-              _input(_unitCost, 'Unit cost in base currency minor units'),
-            if (_type == 'transfer')
-              _input(_targetWarehouse, 'Target warehouse ID', text: true),
-            _input(_warehouse, 'Warehouse ID (default is main)', text: true),
-            _input(_reason, 'Reason', text: true),
-            _input(_notes, 'Notes', text: true),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: _busy ? null : () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _busy ? null : _submit,
-        child: _busy
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Text('Confirm'),
-      ),
-    ],
-  );
-
-  Widget _input(
-    TextEditingController controller,
-    String label, {
-    bool text = false,
-    int min = 0,
-  }) => TextField(
-    controller: controller,
-    keyboardType: text ? TextInputType.text : TextInputType.number,
-    decoration: InputDecoration(labelText: label),
-  );
-
-  Future<void> _submit() async {
-    if (_productId == null || _reason.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Choose a product and enter a reason.')),
-      );
-      return;
-    }
-    final quantity = int.tryParse(_quantity.text);
-    final counted = int.tryParse(_counted.text);
-    final cost = int.tryParse(_unitCost.text);
-    if ((_type == 'adjustment' && (counted == null || counted < 0)) ||
-        (_type != 'adjustment' && (quantity == null || quantity <= 0)) ||
-        (_type == 'intake' && (cost == null || cost < 0)) ||
-        (_type == 'transfer' && _targetWarehouse.text.trim().isEmpty)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Check the quantity, unit cost, and warehouse fields.'),
-        ),
-      );
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      final result = await ref.read(inventoryRepositoryProvider).perform({
-        'productId': _productId,
-        'type': _type,
-        'quantity': quantity ?? 1,
-        'countedQuantity': counted,
-        'unitCostMinor': cost ?? 0,
-        'warehouseId': _warehouse.text.trim().isEmpty
-            ? 'default'
-            : _warehouse.text.trim(),
-        'targetWarehouseId': _targetWarehouse.text.trim(),
-        'reason': _reason.text.trim(),
-        'notes': _notes.text,
-        'idempotencyKey': _operationId,
-      });
-      if (!mounted) return;
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result['duplicate'] == true
-                ? 'This operation was already applied.'
-                : 'Stock operation recorded.',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not update stock: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _scanProduct() async {
-    final code = await showBarcodeScanner(context);
-    if (code == null || !mounted) return;
-    final match = widget.products.where((doc) {
-      final data = doc.data();
-      return data['active'] != false &&
-          ((data['barcode'] as String? ?? '').trim().toUpperCase() ==
-                  code.trim().toUpperCase() ||
-              doc.id == code);
-    }).firstOrNull;
-    if (match == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No active product matches that barcode.'),
-        ),
-      );
-      return;
-    }
-    setState(() => _productId = match.id);
-  }
-}
-
-String _newOperationId() {
-  final random = Random.secure();
-  return '${DateTime.now().microsecondsSinceEpoch}-${List.generate(12, (_) => random.nextInt(16).toRadixString(16)).join()}';
 }
 
 class _InventoryRow {

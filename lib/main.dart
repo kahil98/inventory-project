@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/config/firebase_options.dart';
 import 'core/routing/app_router.dart';
-import 'core/services/push_notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/authentication/data/auth_repository.dart';
 import 'features/settings/data/settings_repository.dart';
@@ -32,23 +31,26 @@ Future<void> main() async {
     );
     const webSiteKey = String.fromEnvironment('APP_CHECK_WEB_SITE_KEY');
     const appCheckDebug = bool.fromEnvironment('APP_CHECK_DEBUG');
-    if (kIsWeb && webSiteKey.isEmpty && !appCheckDebug) {
-      throw StateError('APP_CHECK_WEB_SITE_KEY is required for web.');
+    if (appCheckDebug) {
+      await FirebaseAppCheck.instance.activate(
+        providerWeb: kIsWeb ? WebDebugProvider() : null,
+        providerAndroid: const AndroidDebugProvider(),
+        providerApple: const AppleDebugProvider(),
+      );
+    } else if (kIsWeb) {
+      // App Check isn't enforced for Firestore in the free Spark configuration.
+      // The site can therefore run without a paid reCAPTCHA Enterprise setup.
+      if (webSiteKey.isNotEmpty) {
+        await FirebaseAppCheck.instance.activate(
+          providerWeb: ReCaptchaV3Provider(webSiteKey),
+        );
+      }
+    } else {
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: const AndroidPlayIntegrityProvider(),
+        providerApple: const AppleAppAttestWithDeviceCheckFallbackProvider(),
+      );
     }
-    await FirebaseAppCheck.instance.activate(
-      providerWeb: kIsWeb
-          ? appCheckDebug
-                ? WebDebugProvider()
-                : ReCaptchaV3Provider(webSiteKey)
-          : null,
-      providerAndroid: appCheckDebug
-          ? const AndroidDebugProvider()
-          : const AndroidPlayIntegrityProvider(),
-      providerApple: appCheckDebug
-          ? const AppleDebugProvider()
-          : const AppleAppAttestWithDeviceCheckFallbackProvider(),
-    );
-    await PushNotificationService.initialize();
     runApp(const ProviderScope(child: InventoryApp()));
   } catch (error) {
     runApp(MaterialApp(home: SetupScreen(error: error.toString())));

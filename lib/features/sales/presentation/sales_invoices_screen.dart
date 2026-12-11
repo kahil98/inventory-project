@@ -8,7 +8,6 @@ import '../../../core/services/export_service.dart';
 import '../../../core/utils/money_amount.dart';
 import '../../../core/widgets/app_shell.dart';
 import '../../../core/widgets/barcode_scanner_dialog.dart';
-import '../../../core/widgets/cloud_document_attachment_actions.dart';
 import '../../authentication/data/auth_repository.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../catalog/presentation/master_data_screen.dart';
@@ -123,8 +122,6 @@ class _InvoiceCard extends ConsumerWidget {
       AppRole.sales,
     }.contains(role);
     final canPay = canConfirm || role == AppRole.accountant;
-    final payments =
-        ref.watch(customerPaymentsProvider).asData?.value ?? const [];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -159,32 +156,6 @@ class _InvoiceCard extends ConsumerWidget {
               alignment: WrapAlignment.end,
               spacing: 8,
               children: [
-                CloudDocumentAttachmentActions(
-                  documentId: doc.id,
-                  documentIdField: 'invoiceId',
-                  storageFolder: 'invoice_documents',
-                  saveCallable: 'saveSalesInvoiceAttachment',
-                  attachmentPath: invoice['attachmentPath'] as String? ?? '',
-                  attachmentName: invoice['attachmentName'] as String? ?? '',
-                  canUpload: canConfirm,
-                ),
-                for (final payment in payments.where((payment) {
-                  final paymentData = payment.data();
-                  return paymentData['invoiceId'] == doc.id &&
-                      (paymentData['attachmentPath'] as String? ?? '')
-                          .isNotEmpty;
-                }))
-                  CloudDocumentAttachmentActions(
-                    documentId: payment.id,
-                    documentIdField: 'paymentId',
-                    storageFolder: 'customer_payment_documents',
-                    saveCallable: 'saveCustomerPaymentAttachment',
-                    attachmentPath:
-                        payment.data()['attachmentPath'] as String? ?? '',
-                    attachmentName:
-                        payment.data()['attachmentName'] as String? ?? '',
-                    canUpload: canPay,
-                  ),
                 if (status == 'Draft' && canConfirm)
                   FilledButton(
                     onPressed: () => _run(context, () async {
@@ -382,7 +353,7 @@ class _InvoiceFormState extends ConsumerState<_InvoiceForm> {
         initial['items'] as List<dynamic>? ?? const [],
       )) {
         final line = _InvoiceLineInput();
-        line.productId = item['productId'] as String? ?? item['sku'] as String?;
+        line.productId = item['productId'] as String?;
         line.quantity.text = '${item['quantity'] ?? 1}';
         line.price.text = item['unitPriceMinor'] == null
             ? ''
@@ -766,15 +737,16 @@ class _InvoiceFormState extends ConsumerState<_InvoiceForm> {
                             const SizedBox(height: 12),
                           ],
                         ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () =>
-                              setState(() => _lines.add(_InvoiceLineInput())),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Add item'),
+                      if (_lines.length < 6)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () =>
+                                setState(() => _lines.add(_InvoiceLineInput())),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add item'),
+                          ),
                         ),
-                      ),
                       MoneyAmountField(
                         controller: _charges,
                         label: 'Additional charges ($_currency)',
@@ -815,12 +787,6 @@ class _InvoiceFormState extends ConsumerState<_InvoiceForm> {
                                 icon: const Icon(Icons.close),
                               ),
                           ],
-                        ),
-                      ),
-                      TextField(
-                        controller: _warehouse,
-                        decoration: const InputDecoration(
-                          labelText: 'Warehouse ID',
                         ),
                       ),
                     ],
@@ -918,7 +884,6 @@ class _CustomerPaymentDialogState
   final _amount = TextEditingController();
   final _reference = TextEditingController();
   late final String _key = _newPaymentKey();
-  PendingCloudAttachment? _attachment;
   String _method = 'Cash';
   bool _busy = false;
   @override
@@ -960,29 +925,6 @@ class _CustomerPaymentDialogState
           controller: _reference,
           decoration: const InputDecoration(labelText: 'Reference'),
         ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              TextButton.icon(
-                onPressed: _busy ? null : _pickAttachment,
-                icon: const Icon(Icons.attach_file_outlined),
-                label: Text(
-                  _attachment == null ? 'Add proof' : 'Replace proof',
-                ),
-              ),
-              if (_attachment != null) ...[
-                Text(_attachment!.name),
-                IconButton(
-                  tooltip: 'Remove proof',
-                  onPressed: _busy ? null : _removeAttachment,
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ],
-          ),
-        ),
       ],
     ),
     actions: [
@@ -1014,8 +956,6 @@ class _CustomerPaymentDialogState
         'paymentMethod': _method,
         'reference': _reference.text,
         'idempotencyKey': _key,
-        'attachmentPath': _attachment?.path ?? '',
-        'attachmentName': _attachment?.name ?? '',
       });
       if (mounted) {
         Navigator.pop(context);
@@ -1031,42 +971,7 @@ class _CustomerPaymentDialogState
     }
   }
 
-  Future<void> _pickAttachment() async {
-    try {
-      final picked = await pickCloudAttachmentForRecord(
-        storageFolder: 'customer_payment_documents',
-        recordId: _key,
-      );
-      if (picked == null) return;
-      final old = _attachment;
-      setState(() => _attachment = picked);
-      if (old != null) await deleteCloudAttachment(old.path);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not add proof: $error')));
-      }
-    }
-  }
-
-  Future<void> _removeAttachment() async {
-    final old = _attachment;
-    setState(() => _attachment = null);
-    if (old != null) {
-      try {
-        await deleteCloudAttachment(old.path);
-      } catch (_) {}
-    }
-  }
-
   Future<void> _cancel() async {
-    final old = _attachment;
-    if (old != null) {
-      try {
-        await deleteCloudAttachment(old.path);
-      } catch (_) {}
-    }
     if (mounted) Navigator.pop(context);
   }
 }

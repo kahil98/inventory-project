@@ -101,7 +101,7 @@ class _CustomerStatementsScreenState
           0,
           (total, doc) => total + _int(doc.data()['amountMinor']),
         );
-        final outstanding = _int(selected?.data()['accountsReceivableMinor']);
+        final outstanding = (invoiced - paid).clamp(0, invoiced).toInt();
         final credit = _int(selected?.data()['creditBalanceMinor']);
         final events = <_LedgerEvent>[];
         for (final doc in customerInvoices) {
@@ -248,26 +248,6 @@ class _CustomerStatementsScreenState
                   alignment: WrapAlignment.end,
                   spacing: 8,
                   children: [
-                    if (credit > 0 &&
-                        {
-                          AppRole.administrator,
-                          AppRole.manager,
-                          AppRole.accountant,
-                        }.contains(access))
-                      FilledButton.icon(
-                        onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (_) => _CustomerRefundDialog(
-                            customerId: selected.id,
-                            customerName:
-                                selected.data()['name'] as String? ?? '',
-                            currency: currency,
-                            availableCredit: credit,
-                          ),
-                        ),
-                        icon: const Icon(Icons.currency_exchange_outlined),
-                        label: const Text('Refund customer credit'),
-                      ),
                     OutlinedButton.icon(
                       onPressed: () => ExportService.sharePdf(
                         title: 'Statement ${selected.data()['name'] ?? ''}',

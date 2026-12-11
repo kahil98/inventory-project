@@ -328,28 +328,6 @@ List<_Destination> _destinations(AppRole role) => [
   if ({
     AppRole.administrator,
     AppRole.manager,
-    AppRole.warehouse,
-  }.contains(role))
-    const _Destination(
-      '/shipments',
-      'Shipments',
-      Icons.local_shipping_outlined,
-      Icons.local_shipping,
-    ),
-  if ({
-    AppRole.administrator,
-    AppRole.manager,
-    AppRole.warehouse,
-  }.contains(role))
-    const _Destination(
-      '/receiving',
-      'Receiving',
-      Icons.move_to_inbox_outlined,
-      Icons.move_to_inbox,
-    ),
-  if ({
-    AppRole.administrator,
-    AppRole.manager,
     AppRole.sales,
     AppRole.accountant,
   }.contains(role))
@@ -364,12 +342,6 @@ List<_Destination> _destinations(AppRole role) => [
     AppRole.manager,
     AppRole.accountant,
   }.contains(role)) ...[
-    const _Destination(
-      '/expenses',
-      'Expenses',
-      Icons.request_quote_outlined,
-      Icons.request_quote,
-    ),
     const _Destination(
       '/reports',
       'Reports',
@@ -399,29 +371,6 @@ List<_Destination> _destinations(AppRole role) => [
       'Supplier statements',
       Icons.request_page_outlined,
       Icons.request_page,
-    ),
-  if ({
-    AppRole.administrator,
-    AppRole.manager,
-    AppRole.warehouse,
-  }.contains(role))
-    const _Destination(
-      '/warehouses',
-      'Warehouses',
-      Icons.warehouse_outlined,
-      Icons.warehouse,
-    ),
-  if ({
-    AppRole.administrator,
-    AppRole.manager,
-    AppRole.warehouse,
-    AppRole.accountant,
-  }.contains(role))
-    const _Destination(
-      '/notifications',
-      'Notifications',
-      Icons.notifications_outlined,
-      Icons.notifications,
     ),
   const _Destination(
     '/inventory',

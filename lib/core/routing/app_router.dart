@@ -8,16 +8,11 @@ import '../../features/users/presentation/users_screen.dart';
 import '../../features/catalog/presentation/master_data_screen.dart';
 import '../../features/inventory/presentation/inventory_screen.dart';
 import '../../features/purchasing/presentation/purchase_orders_screen.dart';
-import '../../features/purchasing/presentation/shipments_screen.dart';
-import '../../features/purchasing/presentation/receiving_screen.dart';
 import '../../features/sales/presentation/sales_invoices_screen.dart';
-import '../../features/expenses/presentation/expenses_screen.dart';
 import '../../features/reports/presentation/reports_screen.dart';
 import '../../features/sales/presentation/customer_statements_screen.dart';
 import '../../features/purchasing/presentation/supplier_statements_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
-import '../../features/warehouses/presentation/warehouses_screen.dart';
-import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/inventory/presentation/stock_movements_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -66,10 +61,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/purchases',
         builder: (_, _) => const PurchaseOrdersScreen(),
       ),
-      GoRoute(path: '/shipments', builder: (_, _) => const ShipmentsScreen()),
-      GoRoute(path: '/receiving', builder: (_, _) => const ReceivingScreen()),
       GoRoute(path: '/sales', builder: (_, _) => const SalesInvoicesScreen()),
-      GoRoute(path: '/expenses', builder: (_, _) => const ExpensesScreen()),
       GoRoute(path: '/reports', builder: (_, _) => const ReportsScreen()),
       GoRoute(
         path: '/statements',
@@ -79,12 +71,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/supplier-statements',
         builder: (_, _) => const SupplierStatementsScreen(),
       ),
-      GoRoute(path: '/warehouses', builder: (_, _) => const WarehousesScreen()),
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
-      GoRoute(
-        path: '/notifications',
-        builder: (_, _) => const NotificationsScreen(),
-      ),
     ],
     redirect: (context, state) {
       if (auth.isLoading) return null;

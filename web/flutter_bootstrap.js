@@ -3,7 +3,7 @@
 
 for (const build of _flutter.buildConfig.builds) {
   if (typeof build.mainJsPath === 'string') {
-    build.mainJsPath = `${build.mainJsPath}?v=3`;
+    build.mainJsPath = `${build.mainJsPath}?v=4`;
   }
 }
 

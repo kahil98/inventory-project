@@ -28,23 +28,45 @@ class MasterDataRepository {
     RecordSpec spec,
     Map<String, dynamic> values, {
     String? id,
+    bool productImageChanged = false,
+    String? productImageData,
   }) async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) throw StateError('Sign in to save records.');
     final now = FieldValue.serverTimestamp();
     if (spec.collection == 'products') {
+      if (productImageData != null && productImageData.length > 350000) {
+        throw ArgumentError('The product image is too large to save.');
+      }
       final productId = id ?? _firestore.collection('products').doc().id;
       final ref = _firestore.collection('products').doc(productId);
+      final imageRef = _firestore.collection('product_images').doc(productId);
       await _firestore.runTransaction((transaction) async {
         final existing = await transaction.get(ref);
+        final existingImage = productImageChanged
+            ? await transaction.get(imageRef)
+            : null;
+        final hasImage = productImageChanged
+            ? productImageData != null && productImageData.isNotEmpty
+            : existing.data()?['hasProductImage'] == true;
         transaction.set(ref, {
           ...values,
+          'hasProductImage': hasImage,
           'active': true,
           if (!existing.exists) 'createdAt': now,
           if (!existing.exists) 'createdBy': uid,
           'updatedAt': now,
           'updatedBy': uid,
         }, SetOptions(merge: existing.exists));
+        if (productImageChanged) {
+          transaction.set(imageRef, {
+            'imageData': productImageData ?? '',
+            if (existingImage?.exists != true) 'createdAt': now,
+            if (existingImage?.exists != true) 'createdBy': uid,
+            'updatedAt': now,
+            'updatedBy': uid,
+          }, SetOptions(merge: existingImage?.exists == true));
+        }
       });
       return productId;
     }

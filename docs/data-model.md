@@ -12,7 +12,8 @@ to avoid binary floating point errors.
 | --- | --- | --- |
 | `users/{uid}` | email, displayName, role, active, updatedAt | Admin SDK |
 | `roles/{role}` | permissions | Admin SDK, future phase |
-| `products/{id}` | sku, details, archivedAt | Future product service |
+| `products/{id}` | name, category, prices, hasProductImage, active | Client master data |
+| `product_images/{productId}` | compressed JPEG base64 data, audit metadata | Client master data |
 | `categories/{id}` | name, parentId | Future product service |
 | `suppliers/{id}` | company, contact, currency | Future purchasing service |
 | `customers/{id}` | name, contact, terms | Future sales service |

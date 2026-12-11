@@ -13,11 +13,12 @@ records. Firebase connection details remain business-owner supplied.
 - Business profile, default currency and payment terms, manually maintained
   currency-to-USD exchange rates, low-stock threshold, and warehouse settings.
 - Products, categories, suppliers, customers, archival, live inventory, and
-  catalog list PDF/Excel exports. Product images (up to five) and supplier,
-  customer, purchase-order, and invoice attachments are stored in Firebase
-  Storage with role-based rules. Payment proofs and goods-receipt documents are
-  also saved and can be opened from their related records. Expenses accept
-  supporting documents, and receipt records can be linked to an arrived shipment.
+  catalog list PDF/Excel exports. One compressed product photo is stored in a
+  separate Firestore document; supplier, customer, purchase-order, and invoice
+  attachments use Firebase Storage with role-based rules. Payment proofs and
+  goods-receipt documents are also saved and can be opened from their related
+  records. Expenses accept supporting documents, and receipt records can be
+  linked to an arrived shipment.
 - Purchase order drafts, supplier payments, shipment tracking, partial receipt,
   stock movements, transfers, reservations, weighted average stock cost, unpaid
   draft editing, order duplication, and supplier refunds.
@@ -166,8 +167,8 @@ authentication and rules smoke test requires your Firebase project.
   Firebase App Check. The initial administrator is bootstrapped by Admin SDK.
 - Firestore reads are role-scoped. Master data has narrow client write rules;
   financial and stock transaction writes are restricted to callable functions.
-- Storage uploads are restricted by role, file type, and size for product
-  images, business logos, and supplier, customer, purchase-order, and invoice
+- Storage uploads are restricted by role, file type, and size for business
+  logos, supplier, customer, purchase-order, and invoice
   attachments, payment proofs, expense documents, and receipt documents.
 - Cloud Firestore remains the source of truth. See [data model](docs/data-model.md)
   for future collection and integrity boundaries.

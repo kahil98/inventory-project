@@ -13,8 +13,8 @@ live Firebase deployment or a production certification.
 - **Catalog and inventory:** products, categories, suppliers, customers,
   archive instead of hard delete, live stock balances, stock operations,
   reservations, movement history screen and stock movement PDF/Excel exports,
-  up to five product images with upload/replace/remove, supplier/customer document
-  uploads with in-app sharing, plus purchase-order, invoice, payment-proof,
+  one compressed product image per product saved in Firestore, supplier/customer
+  document uploads with in-app sharing, plus purchase-order, invoice, payment-proof,
   goods-receipt, and expense attachments with in-app sharing, and PDF/Excel
   exports for product/category/supplier/customer directories.
 - **Purchasing and receiving:** purchase order creation with integer minor-unit

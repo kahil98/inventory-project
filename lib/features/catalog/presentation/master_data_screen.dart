@@ -1,5 +1,11 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image/image.dart' as image;
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/services/export_service.dart';
@@ -23,6 +29,20 @@ final masterRecordsProvider =
           .watch(masterDataRepositoryProvider)
           .watch(masterDataSpecs[collection]!);
     });
+
+final productImageDataProvider = StreamProvider.family<String?, String>((
+  ref,
+  id,
+) {
+  return FirebaseFirestore.instance
+      .collection('product_images')
+      .doc(id)
+      .snapshots()
+      .map((snapshot) {
+        final value = snapshot.data()?['imageData'];
+        return value is String && value.isNotEmpty ? value : null;
+      });
+});
 
 const _collectionAccess = <String, Set<AppRole>>{
   'products': {
@@ -224,7 +244,7 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
     final archived = data['active'] == false;
     return Card(
       child: ListTile(
-        leading: CircleAvatar(child: Icon(_icon(widget.collection))),
+        leading: _recordLeading(doc.id, data),
         title: Text(title),
         subtitle: Text(
           subtitle.isEmpty ? doc.id : subtitle,
@@ -258,6 +278,29 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
         ),
       ),
     );
+  }
+
+  Widget _recordLeading(String id, Map<String, dynamic> data) {
+    final fallback = CircleAvatar(child: Icon(_icon(widget.collection)));
+    if (widget.collection != 'products' || data['hasProductImage'] != true) {
+      return fallback;
+    }
+    return ref
+        .watch(productImageDataProvider(id))
+        .when(
+          loading: () => fallback,
+          error: (_, _) => fallback,
+          data: (encoded) {
+            if (encoded == null) return fallback;
+            try {
+              return CircleAvatar(
+                backgroundImage: MemoryImage(base64Decode(encoded)),
+              );
+            } catch (_) {
+              return fallback;
+            }
+          },
+        );
   }
 
   Future<void> _shareBarcodeLabel(
@@ -347,15 +390,20 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
             ? FirebaseFirestore.instance.collection('products').doc().id
             : null);
     try {
-      if (_spec.collection == 'products') {
-        values['imagePath'] = '';
-        values['imagePaths'] = <String>[];
-      }
       if (_spec.collection == 'suppliers' || _spec.collection == 'customers') {
         values['attachmentPath'] = '';
         values['attachmentName'] = '';
       }
-      await repository.save(_spec, values, id: recordId);
+      await repository.save(
+        _spec,
+        values,
+        id: recordId,
+        productImageChanged:
+            _spec.collection == 'products' && result.productImageChanged,
+        productImageData: _spec.collection == 'products'
+            ? result.productImageData
+            : null,
+      );
       if (mounted) {
         _toast('${_spec.singular} saved.');
       }
@@ -452,6 +500,10 @@ class _RecordFormState extends ConsumerState<_RecordForm> {
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, String> _choices = {};
   final Set<String> _createdCategoryNames = {};
+  Uint8List? _selectedProductImageBytes;
+  String? _selectedProductImageData;
+  bool _removeProductImage = false;
+  bool _imageBusy = false;
 
   @override
   void initState() {
@@ -496,6 +548,10 @@ class _RecordFormState extends ConsumerState<_RecordForm> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (widget.spec.collection == 'products') ...[
+                _productImageField(),
+                const SizedBox(height: 14),
+              ],
               for (final field in widget.spec.fields) ...[
                 _field(field),
                 const SizedBox(height: 14),
@@ -631,6 +687,186 @@ class _RecordFormState extends ConsumerState<_RecordForm> {
     );
   }
 
+  Widget _productImageField() {
+    final storedImage = widget.existingId == null
+        ? null
+        : ref.watch(productImageDataProvider(widget.existingId!));
+    if (storedImage == null) return _productImageEditor(null);
+    return storedImage.when(
+      loading: () => _productImageEditor(null, loading: true),
+      error: (_, _) => _productImageEditor(null, error: true),
+      data: _productImageEditor,
+    );
+  }
+
+  Widget _productImageEditor(
+    String? existingImageData, {
+    bool loading = false,
+    bool error = false,
+  }) {
+    Uint8List? preview = _selectedProductImageBytes;
+    if (preview == null && !_removeProductImage && existingImageData != null) {
+      try {
+        preview = base64Decode(existingImageData);
+      } catch (_) {
+        error = true;
+      }
+    }
+    final hasImage =
+        preview != null || (!_removeProductImage && existingImageData != null);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: 96,
+                height: 96,
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                alignment: Alignment.center,
+                child: preview == null
+                    ? const Icon(Icons.image_outlined, size: 32)
+                    : Image.memory(
+                        preview,
+                        width: 96,
+                        height: 96,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.broken_image_outlined, size: 32),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Product image',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  const Text('Optional · saved with this product'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _imageBusy ? null : _pickProductImage,
+                        icon: _imageBusy
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.photo_library_outlined),
+                        label: Text(
+                          preview == null ? 'Choose image' : 'Replace',
+                        ),
+                      ),
+                      if (hasImage)
+                        TextButton.icon(
+                          onPressed: _imageBusy ? null : _clearProductImage,
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Remove'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (loading) ...[
+          const SizedBox(height: 8),
+          const LinearProgressIndicator(),
+        ],
+        if (error) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Could not load the saved image. You can choose a replacement.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _pickProductImage() async {
+    if (_imageBusy) return;
+    setState(() => _imageBusy = true);
+    try {
+      final selected = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        imageQuality: 85,
+      );
+      if (selected == null) return;
+      final decoded = image.decodeImage(await selected.readAsBytes());
+      if (decoded == null) {
+        throw const FormatException('Choose a JPEG, PNG, or WebP image.');
+      }
+      Uint8List? prepared;
+      for (final maxDimension in [640, 480, 360]) {
+        final scale = math.min(
+          1.0,
+          maxDimension / math.max(decoded.width, decoded.height),
+        );
+        final resized = image.copyResize(
+          decoded,
+          width: (decoded.width * scale).round().clamp(1, maxDimension).toInt(),
+          height: (decoded.height * scale)
+              .round()
+              .clamp(1, maxDimension)
+              .toInt(),
+          interpolation: image.Interpolation.average,
+        );
+        final quality = switch (maxDimension) {
+          640 => 80,
+          480 => 70,
+          _ => 60,
+        };
+        final jpeg = image.encodeJpg(resized, quality: quality);
+        if (jpeg.length <= 250 * 1024) {
+          prepared = Uint8List.fromList(jpeg);
+          break;
+        }
+      }
+      if (prepared == null) {
+        throw StateError('This image is too large. Choose a smaller image.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _selectedProductImageBytes = prepared;
+        _selectedProductImageData = base64Encode(prepared!);
+        _removeProductImage = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not add product image: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _imageBusy = false);
+    }
+  }
+
+  void _clearProductImage() {
+    setState(() {
+      _selectedProductImageBytes = null;
+      _selectedProductImageData = null;
+      _removeProductImage = true;
+    });
+  }
+
   bool get _canCreateCategory =>
       widget.role == AppRole.administrator || widget.role == AppRole.manager;
 
@@ -717,13 +953,27 @@ class _RecordFormState extends ConsumerState<_RecordForm> {
         values[field.key] = _controllers[field.key]!.text.trim();
       }
     }
-    Navigator.pop(context, _MasterDataFormResult(values: values));
+    Navigator.pop(
+      context,
+      _MasterDataFormResult(
+        values: values,
+        productImageChanged:
+            _selectedProductImageData != null || _removeProductImage,
+        productImageData: _selectedProductImageData,
+      ),
+    );
   }
 }
 
 class _MasterDataFormResult {
-  const _MasterDataFormResult({required this.values});
+  const _MasterDataFormResult({
+    required this.values,
+    this.productImageChanged = false,
+    this.productImageData,
+  });
   final Map<String, dynamic> values;
+  final bool productImageChanged;
+  final String? productImageData;
 }
 
 bool _canWrite(AppRole role, String collection) => switch (collection) {

@@ -53,6 +53,39 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    (async () => {
+      const migrationKey = 'inventory-flutter-cache-reset-v3';
+      try {
+        if ('serviceWorker' in navigator && !sessionStorage.getItem(migrationKey)) {
+          const registrations = await navigator.serviceWorker.getRegistrations();
+          const flutterRegistrations = registrations.filter((registration) =>
+            [registration.active, registration.waiting, registration.installing]
+              .some((worker) => worker?.scriptURL.includes('flutter_service_worker.js')),
+          );
+          if (flutterRegistrations.length > 0) {
+            sessionStorage.setItem(migrationKey, 'done');
+            await Promise.all(flutterRegistrations.map((registration) => registration.unregister()));
+            if ('caches' in window) {
+              const cacheNames = await caches.keys();
+              await Promise.all(
+                cacheNames
+                  .filter((name) => name.toLowerCase().includes('flutter'))
+                  .map((name) => caches.delete(name)),
+              );
+            }
+            window.location.reload();
+            return;
+          }
+        }
+      } catch (error) {
+        console.warn('Could not clear an old app cache:', error);
+      }
+      const bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js?v=3';
+      bootstrap.async = true;
+      document.body.appendChild(bootstrap);
+    })();
+  </script>
 </body>
 </html>

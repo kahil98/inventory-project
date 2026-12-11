@@ -51,11 +51,27 @@ class AppShell extends ConsumerWidget {
               ? 'غير متصل · قد تظهر بيانات محفوظة'
               : 'Offline · cached data may be shown');
     final isWide = MediaQuery.sizeOf(context).width >= 800;
-    final destinations = _destinations(role);
+    final allDestinations = _destinations(role);
+    const primaryPaths = {
+      '/home',
+      '/purchases',
+      '/sales',
+      '/inventory',
+      '/products',
+    };
+    final destinations = allDestinations
+        .where((item) => primaryPaths.contains(item.path))
+        .toList();
+    final moreDestinations = allDestinations
+        .where((item) => !primaryPaths.contains(item.path))
+        .toList();
     final selectedIndex = destinations.indexWhere(
       (item) => item.path == selectedRoute,
     );
-    void navigate(int index) => context.go(destinations[index].path);
+    final moreIsSelected = moreDestinations.any(
+      (item) => item.path == selectedRoute,
+    );
+    void navigate(_Destination item) => context.go(item.path);
     final content = SafeArea(child: child);
     return Scaffold(
       appBar: AppBar(
@@ -95,7 +111,18 @@ class AppShell extends ConsumerWidget {
                       selected: index == selectedIndex,
                       onTap: () {
                         Navigator.pop(context);
-                        navigate(index);
+                        navigate(destinations[index]);
+                      },
+                    ),
+                  if (moreDestinations.isNotEmpty)
+                    _MoreNavigation(
+                      destinations: moreDestinations,
+                      isArabic: isArabic,
+                      selectedRoute: selectedRoute,
+                      initiallyExpanded: moreIsSelected,
+                      onSelected: (item) {
+                        Navigator.pop(context);
+                        navigate(item);
                       },
                     ),
                 ],
@@ -135,7 +162,15 @@ class AppShell extends ConsumerWidget {
                               ),
                             ),
                             selected: index == selectedIndex,
-                            onTap: () => navigate(index),
+                            onTap: () => navigate(destinations[index]),
+                          ),
+                        if (moreDestinations.isNotEmpty)
+                          _MoreNavigation(
+                            destinations: moreDestinations,
+                            isArabic: isArabic,
+                            selectedRoute: selectedRoute,
+                            initiallyExpanded: moreIsSelected,
+                            onSelected: navigate,
                           ),
                       ],
                     ),
@@ -150,10 +185,50 @@ class AppShell extends ConsumerWidget {
   }
 }
 
+class _MoreNavigation extends StatelessWidget {
+  const _MoreNavigation({
+    required this.destinations,
+    required this.isArabic,
+    required this.selectedRoute,
+    required this.initiallyExpanded,
+    required this.onSelected,
+  });
+
+  final List<_Destination> destinations;
+  final bool isArabic;
+  final String selectedRoute;
+  final bool initiallyExpanded;
+  final ValueChanged<_Destination> onSelected;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    key: PageStorageKey<String>('more-$selectedRoute'),
+    initiallyExpanded: initiallyExpanded,
+    leading: const Icon(Icons.more_horiz),
+    title: Text(_localizedLabel('More', isArabic)),
+    children: [
+      for (final destination in destinations)
+        ListTile(
+          contentPadding: const EdgeInsetsDirectional.only(start: 32, end: 16),
+          leading: Icon(
+            destination.path == selectedRoute
+                ? destination.selectedIcon
+                : destination.icon,
+          ),
+          title: Text(_localizedLabel(destination.label, isArabic)),
+          selected: destination.path == selectedRoute,
+          onTap: () => onSelected(destination),
+        ),
+    ],
+  );
+}
+
 String _localizedLabel(String label, bool isArabic) {
   if (!isArabic) return label;
   return const {
         'Overview': 'نظرة عامة',
+        'Home': 'الرئيسية',
+        'More': 'المزيد',
         'Products': 'المنتجات',
         'Categories': 'الفئات',
         'Suppliers': 'الموردون',
@@ -186,7 +261,7 @@ String _localizedLabel(String label, bool isArabic) {
 List<_Destination> _destinations(AppRole role) => [
   const _Destination(
     '/home',
-    'Overview',
+    'Home',
     Icons.dashboard_outlined,
     Icons.dashboard,
   ),

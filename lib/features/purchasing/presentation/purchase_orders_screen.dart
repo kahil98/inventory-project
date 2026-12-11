@@ -31,7 +31,7 @@ class PurchaseOrdersScreen extends ConsumerWidget {
           );
         }
         return AppShell(
-          title: 'Purchase orders',
+          title: 'Purchases',
           role: access,
           selectedRoute: '/purchases',
           child: _PurchaseOrderList(role: access),
@@ -40,6 +40,11 @@ class PurchaseOrdersScreen extends ConsumerWidget {
     );
   }
 }
+
+Future<void> showPurchaseOrderForm(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (_) => const _PurchaseOrderForm(),
+);
 
 class _PurchaseOrderList extends ConsumerWidget {
   const _PurchaseOrderList({required this.role});
@@ -63,22 +68,19 @@ class _PurchaseOrderList extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'China purchasing',
+                    'Purchases',
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const Text(
-                    'Purchase orders do not affect stock until a goods receipt is confirmed.',
+                    'Record what you buy. Stock increases when the goods are received.',
                   ),
                 ],
               ),
               if ({AppRole.administrator, AppRole.manager}.contains(role))
                 FilledButton.icon(
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => const _PurchaseOrderForm(),
-                  ),
+                  onPressed: () => showPurchaseOrderForm(context),
                   icon: const Icon(Icons.add),
-                  label: const Text('New purchase order'),
+                  label: const Text('Record purchase'),
                 ),
             ],
           ),
@@ -631,7 +633,7 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
                   ? 'Edit draft purchase order'
                   : widget.initial != null
                   ? 'Duplicate purchase order'
-                  : 'New purchase order',
+                  : 'Record a purchase',
             ),
             content: SizedBox(
               width: 620,

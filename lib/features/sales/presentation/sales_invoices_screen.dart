@@ -31,7 +31,7 @@ class SalesInvoicesScreen extends ConsumerWidget {
           );
         }
         return AppShell(
-          title: 'Sales invoices',
+          title: 'Sales',
           role: access,
           selectedRoute: '/sales',
           child: _InvoiceList(role: access),
@@ -40,6 +40,12 @@ class SalesInvoicesScreen extends ConsumerWidget {
     );
   }
 }
+
+Future<void> showSalesInvoiceForm(BuildContext context, AppRole role) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _InvoiceForm(role: role),
+    );
 
 class _InvoiceList extends ConsumerWidget {
   const _InvoiceList({required this.role});
@@ -70,18 +76,15 @@ class _InvoiceList extends ConsumerWidget {
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const Text(
-                    'Drafts reserve no stock. Confirmed invoices deduct stock once.',
+                    'Record what you sell. Confirm a sale to deduct its stock.',
                   ),
                 ],
               ),
               if (canCreate)
                 FilledButton.icon(
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => _InvoiceForm(role: role),
-                  ),
+                  onPressed: () => showSalesInvoiceForm(context, role),
                   icon: const Icon(Icons.add),
-                  label: const Text('New invoice'),
+                  label: const Text('Record sale'),
                 ),
             ],
           ),
@@ -569,7 +572,7 @@ class _InvoiceFormState extends ConsumerState<_InvoiceForm> {
           return AlertDialog(
             title: Text(
               widget.initial == null
-                  ? 'Create invoice draft'
+                  ? 'Record a sale'
                   : 'Duplicate invoice draft',
             ),
             content: SizedBox(
@@ -826,7 +829,7 @@ class _InvoiceFormState extends ConsumerState<_InvoiceForm> {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Save draft'),
+                    : const Text('Save sale draft'),
               ),
             ],
           );

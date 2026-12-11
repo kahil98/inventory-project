@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/services/export_service.dart';
 import '../../../core/utils/money_amount.dart';
 import '../../../core/widgets/app_shell.dart';
-import '../../../core/widgets/barcode_scanner_dialog.dart';
 import '../../authentication/data/auth_repository.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../catalog/presentation/master_data_screen.dart';
@@ -71,7 +70,7 @@ class _PurchaseOrderList extends ConsumerWidget {
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const Text(
-                    'Record a purchase and the stock updates immediately.',
+                    'Choose a supplier and products. Stock updates when you save.',
                   ),
                 ],
               ),
@@ -274,24 +273,12 @@ class _PurchaseOrderForm extends ConsumerStatefulWidget {
 
 class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
   final _form = GlobalKey<FormState>();
-  final _rate = TextEditingController(text: '1');
-  final _shipping = TextEditingController(text: '0');
-  final _insurance = TextEditingController(text: '0');
-  final _customs = TextEditingController(text: '0');
-  final _other = TextEditingController(text: '0');
-  final _notes = TextEditingController();
-  final _paymentTerms = TextEditingController();
   final List<_PurchaseLineInput> _lines = [_PurchaseLineInput()];
   String? _supplierId;
-  String _currency = 'USD';
-  final Map<String, String> _exchangeRatesByCurrency = {'USD': '1'};
-  String _shippingMethod = 'Sea';
-  DateTime? _expectedDeliveryDate;
-  DateTime? _paymentDueDate;
-  int _defaultTaxRateBps = 0;
+  String _defaultCurrency = 'USD';
+  final Map<String, int> _exchangeRatesByCurrency = {'USD': 1000000};
+  bool _supplierChanged = false;
   bool _busy = false;
-  bool _currencyTouched = false;
-  bool _rateTouched = false;
 
   @override
   void initState() {
@@ -299,22 +286,6 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
     final initial = widget.initial;
     if (initial != null) {
       _supplierId = initial['supplierId'] as String?;
-      _currency = initial['currency'] as String? ?? 'USD';
-      _currencyTouched = true;
-      final rate = (initial['exchangeRateMicros'] as num?)?.toDouble();
-      if (rate != null && rate > 0) {
-        _rate.text = microsText(rate.round());
-        _rateTouched = true;
-      }
-      _shipping.text = minorUnitsText(initial['shippingMinor']);
-      _insurance.text = minorUnitsText(initial['insuranceMinor']);
-      _customs.text = minorUnitsText(initial['customsMinor']);
-      _other.text = minorUnitsText(initial['otherExpensesMinor']);
-      _notes.text = initial['notes'] as String? ?? '';
-      _paymentTerms.text = initial['paymentTerms'] as String? ?? '';
-      _shippingMethod = initial['shippingMethod'] as String? ?? 'Sea';
-      _expectedDeliveryDate = _documentDate(initial['expectedDeliveryDate']);
-      _paymentDueDate = _documentDate(initial['paymentDueDate']);
       _lines.single.dispose();
       _lines.clear();
       for (final item in _documentItems(
@@ -324,8 +295,6 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
         line.productId = item['productId'] as String?;
         line.quantity.text = '${item['quantity'] ?? 1}';
         line.price.text = minorUnitsText(item['unitPriceMinor']);
-        line.discount.text = minorUnitsText(item['discountMinor']);
-        line.tax.text = minorUnitsText(item['taxMinor']);
         _lines.add(line);
       }
       if (_lines.isEmpty) _lines.add(_PurchaseLineInput());
@@ -339,71 +308,29 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
       if (!mounted) return;
       final currency = values['defaultCurrency'];
       final configuredRates = values['exchangeRatesMicros'];
-      if (values['defaultTaxRateBps'] is num) {
-        _defaultTaxRateBps = (values['defaultTaxRateBps'] as num).toInt();
+      if (currency is String &&
+          ['USD', 'CNY', 'EUR', 'LBP'].contains(currency)) {
+        _defaultCurrency = currency;
       }
+      _exchangeRatesByCurrency['USD'] = 1000000;
       if (configuredRates is Map) {
         for (final entry in configuredRates.entries) {
-          if (entry.key is String && entry.value is num) {
-            _exchangeRatesByCurrency[entry.key as String] = microsText(
-              entry.value,
-            );
+          if (entry.key is String &&
+              entry.value is num &&
+              (entry.value as num) > 0) {
+            _exchangeRatesByCurrency[entry.key as String] = (entry.value as num)
+                .round();
           }
         }
       }
-      if (!_currencyTouched &&
-          currency is String &&
-          ['USD', 'CNY', 'EUR', 'LBP'].contains(currency)) {
-        setState(() => _currency = currency);
-      }
-      if (!_rateTouched) {
-        _rate.text = _exchangeRatesByCurrency[_currency] ?? '1';
-        _rateTouched = true;
-      }
-      if (_paymentTerms.text.isEmpty &&
-          values['defaultPaymentTerms'] is String) {
-        _paymentTerms.text = values['defaultPaymentTerms'] as String;
-      }
+      setState(() {});
     } catch (_) {
       // Defaults are optional; the form remains usable when settings are absent.
     }
   }
 
-  Future<void> _pickExpectedDeliveryDate() async {
-    final today = DateTime.now();
-    final selected = await showDatePicker(
-      context: context,
-      initialDate: _expectedDeliveryDate ?? today,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(today.year + 20),
-    );
-    if (selected != null && mounted) {
-      setState(() => _expectedDeliveryDate = selected);
-    }
-  }
-
-  Future<void> _pickPaymentDueDate() async {
-    final today = DateTime.now();
-    final selected = await showDatePicker(
-      context: context,
-      initialDate: _paymentDueDate ?? today,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(today.year + 20),
-    );
-    if (selected != null && mounted) {
-      setState(() => _paymentDueDate = selected);
-    }
-  }
-
   @override
   void dispose() {
-    _rate.dispose();
-    _shipping.dispose();
-    _insurance.dispose();
-    _customs.dispose();
-    _other.dispose();
-    _notes.dispose();
-    _paymentTerms.dispose();
     for (final line in _lines) {
       line.dispose();
     }
@@ -415,9 +342,19 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
     List<QueryDocumentSnapshot<Map<String, dynamic>>> products,
   ) async {
     if (!_form.currentState!.validate()) return;
-    final supplierId =
-        _supplierId ?? (suppliers.isEmpty ? null : suppliers.first.id);
+    final supplierId = suppliers.any((doc) => doc.id == _supplierId)
+        ? _supplierId
+        : suppliers.firstOrNull?.id;
     if (supplierId == null) return;
+    final currency = _currencyForSupplier(suppliers, supplierId);
+    final exchangeRateMicros = _exchangeRateFor(
+      currency,
+      supplierId: supplierId,
+    );
+    if (exchangeRateMicros == null) {
+      _message('Set the $currency exchange rate in Settings before saving.');
+      return;
+    }
     final activeProductIds = products
         .where((product) => product.data()['active'] != false)
         .map((product) => product.id)
@@ -433,30 +370,21 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
         'productId': productId,
         'quantity': int.parse(line.quantity.text),
         'unitPriceMinor': parseMinorUnits(line.price.text)!,
-        'discountMinor': line.discount.text.trim().isEmpty
-            ? 0
-            : parseMinorUnits(line.discount.text),
-        'taxMinor': line.tax.text.trim().isEmpty
-            ? null
-            : parseMinorUnits(line.tax.text),
+        'discountMinor': 0,
+        'taxMinor': 0,
       });
     }
     setState(() => _busy = true);
     try {
       final payload = {
         'supplierId': supplierId,
-        'currency': _currency,
-        'exchangeRateMicros': (double.parse(_rate.text) * 1000000).round(),
+        'currency': currency,
+        'exchangeRateMicros': exchangeRateMicros,
         'items': lines,
-        'shippingMinor': parseMinorUnits(_shipping.text)!,
-        'insuranceMinor': parseMinorUnits(_insurance.text)!,
-        'customsMinor': parseMinorUnits(_customs.text)!,
-        'otherExpensesMinor': parseMinorUnits(_other.text)!,
-        'notes': _notes.text,
-        'paymentTerms': _paymentTerms.text,
-        'shippingMethod': _shippingMethod,
-        'expectedDeliveryDate': _expectedDeliveryDate?.toIso8601String(),
-        'paymentDueDate': _paymentDueDate?.toIso8601String(),
+        'shippingMinor': 0,
+        'insuranceMinor': 0,
+        'customsMinor': 0,
+        'otherExpensesMinor': 0,
       };
       final repository = ref.read(purchasingRepositoryProvider);
       final result = await repository.createPurchaseOrder(payload);
@@ -478,6 +406,49 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
 
   void _message(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  String _currencyForSupplier(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> suppliers,
+    String supplierId,
+  ) {
+    if (widget.initial != null &&
+        !_supplierChanged &&
+        widget.initial!['supplierId'] == supplierId) {
+      return widget.initial!['currency'] as String? ?? _defaultCurrency;
+    }
+    final supplier = suppliers.where((doc) => doc.id == supplierId).firstOrNull;
+    final preferred = supplier?.data()['currency'] as String?;
+    return preferred != null && ['USD', 'CNY', 'EUR', 'LBP'].contains(preferred)
+        ? preferred
+        : _defaultCurrency;
+  }
+
+  int? _exchangeRateFor(String currency, {String? supplierId}) {
+    if (widget.initial != null &&
+        !_supplierChanged &&
+        widget.initial!['supplierId'] == supplierId) {
+      final saved = widget.initial!['exchangeRateMicros'];
+      if (saved is num && saved > 0) return saved.round();
+    }
+    return _exchangeRatesByCurrency[currency];
+  }
+
+  void _selectProduct(
+    _PurchaseLineInput line,
+    String? productId,
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> products,
+    String currency,
+  ) {
+    line.productId = productId;
+    if (productId == null) return;
+    final product = products.where((doc) => doc.id == productId).firstOrNull;
+    final data = product?.data();
+    final purchaseCurrency = data?['purchaseCurrency'] as String? ?? 'USD';
+    final purchaseCost = data?['purchaseCostMinor'];
+    if (purchaseCost is num && purchaseCurrency == currency) {
+      line.price.text = minorUnitsText(purchaseCost);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -508,14 +479,24 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
           final products = productDocs
               .where((doc) => doc.data()['active'] != false)
               .toList();
+          final selectedSupplierId =
+              suppliers.any((doc) => doc.id == _supplierId)
+              ? _supplierId!
+              : suppliers.firstOrNull?.id;
+          final currency = selectedSupplierId == null
+              ? _defaultCurrency
+              : _currencyForSupplier(suppliers, selectedSupplierId);
+          final hasExchangeRate =
+              _exchangeRateFor(currency, supplierId: selectedSupplierId) !=
+              null;
           return AlertDialog(
             title: Text(
               widget.initial != null
-                  ? 'Duplicate purchase order'
+                  ? 'Copy purchase details'
                   : 'Record a purchase',
             ),
             content: SizedBox(
-              width: 620,
+              width: 520,
               child: Form(
                 key: _form,
                 child: SingleChildScrollView(
@@ -523,13 +504,12 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (suppliers.isEmpty)
-                        const Text('Add a supplier before creating an order.')
+                        const Text(
+                          'Add a supplier before recording a purchase.',
+                        )
                       else
                         DropdownButtonFormField<String>(
-                          initialValue:
-                              suppliers.any((doc) => doc.id == _supplierId)
-                              ? _supplierId
-                              : suppliers.first.id,
+                          initialValue: selectedSupplierId,
                           decoration: const InputDecoration(
                             labelText: 'Supplier',
                           ),
@@ -543,309 +523,139 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
                                 ),
                               )
                               .toList(),
-                          onChanged: (value) => _supplierId = value,
+                          onChanged: (value) => setState(() {
+                            _supplierId = value;
+                            _supplierChanged = true;
+                          }),
                         ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _currency,
-                              decoration: const InputDecoration(
-                                labelText: 'Currency',
-                              ),
-                              items: ['USD', 'CNY', 'EUR', 'LBP']
-                                  .map(
-                                    (c) => DropdownMenuItem(
-                                      value: c,
-                                      child: Text(c),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  _exchangeRatesByCurrency[_currency] =
-                                      _rate.text;
-                                  setState(() {
-                                    _currency = v;
-                                    _currencyTouched = true;
-                                    _rate.text =
-                                        _exchangeRatesByCurrency[v] ?? '1';
-                                    _rateTouched = true;
-                                  });
-                                }
-                              },
+                      if (suppliers.isNotEmpty && products.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 12),
+                          child: Text(
+                            'Add a product before recording a purchase.',
+                          ),
+                        ),
+                      if (suppliers.isNotEmpty &&
+                          products.isNotEmpty &&
+                          !hasExchangeRate)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Text(
+                            'Add the $currency exchange rate in Settings before saving.',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _rateInput(
-                              _rate,
-                              onChanged: (value) {
-                                _exchangeRatesByCurrency[_currency] = value;
-                                _rateTouched = true;
-                              },
-                            ),
+                        ),
+                      if (suppliers.isNotEmpty && products.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Add the products and quantities. Prices use $currency.',
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _shippingMethod,
-                              decoration: const InputDecoration(
-                                labelText: 'Shipping method',
-                              ),
-                              items: const ['Sea', 'Air', 'Express', 'Other']
-                                  .map(
-                                    (value) => DropdownMenuItem(
-                                      value: value,
-                                      child: Text(value),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (value) {
-                                if (value != null) {
-                                  setState(() => _shippingMethod = value);
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
+                        ),
+                        const SizedBox(height: 12),
+                        for (var i = 0; i < _lines.length; i++) ...[
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Column(
                                 children: [
-                                  TextButton.icon(
-                                    onPressed: _pickExpectedDeliveryDate,
-                                    icon: const Icon(Icons.event_outlined),
-                                    label: Text(
-                                      _expectedDeliveryDate == null
-                                          ? 'Expected delivery date'
-                                          : 'Due ${_formatDate(_expectedDeliveryDate!)}',
-                                    ),
-                                  ),
-                                  if (_expectedDeliveryDate != null)
-                                    IconButton(
-                                      tooltip: 'Clear expected date',
-                                      onPressed: () => setState(
-                                        () => _expectedDeliveryDate = null,
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 3,
+                                        child: DropdownButtonFormField<String>(
+                                          initialValue:
+                                              products.any(
+                                                (product) =>
+                                                    product.id ==
+                                                    _lines[i].productId,
+                                              )
+                                              ? _lines[i].productId
+                                              : null,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Product',
+                                          ),
+                                          items: products
+                                              .map(
+                                                (product) => DropdownMenuItem(
+                                                  value: product.id,
+                                                  child: Text(
+                                                    product.data()['name']
+                                                            as String? ??
+                                                        'Unnamed product',
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              )
+                                              .toList(),
+                                          validator: (value) => value == null
+                                              ? 'Choose a product.'
+                                              : null,
+                                          onChanged: (value) => setState(
+                                            () => _selectProduct(
+                                              _lines[i],
+                                              value,
+                                              products,
+                                              currency,
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                      icon: const Icon(Icons.close),
-                                    ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: _intInput(
+                                          _lines[i].quantity,
+                                          'Quantity',
+                                          min: 1,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: MoneyAmountField(
+                                          controller: _lines[i].price,
+                                          label: 'Unit price ($currency)',
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Remove product',
+                                        onPressed: _lines.length == 1
+                                            ? null
+                                            : () => setState(
+                                                () => _lines
+                                                    .removeAt(i)
+                                                    .dispose(),
+                                              ),
+                                        icon: const Icon(
+                                          Icons.remove_circle_outline,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             ),
                           ),
                         ],
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            TextButton.icon(
-                              onPressed: _pickPaymentDueDate,
-                              icon: const Icon(Icons.payments_outlined),
-                              label: Text(
-                                _paymentDueDate == null
-                                    ? 'Supplier payment due date'
-                                    : 'Payment due ${_formatDate(_paymentDueDate!)}',
+                        if (_lines.length < 6)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => setState(
+                                () => _lines.add(_PurchaseLineInput()),
                               ),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Add another product'),
                             ),
-                            if (_paymentDueDate != null)
-                              IconButton(
-                                tooltip: 'Clear payment due date',
-                                onPressed: () =>
-                                    setState(() => _paymentDueDate = null),
-                                icon: const Icon(Icons.close),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      if (_defaultTaxRateBps > 0)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Default tax ${(_defaultTaxRateBps / 100).toStringAsFixed(2)}%; leave a line tax blank to apply it.',
                           ),
-                        ),
-                      for (var i = 0; i < _lines.length; i++) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 3,
-                              child: DropdownButtonFormField<String>(
-                                initialValue:
-                                    products.any(
-                                      (product) =>
-                                          product.id == _lines[i].productId &&
-                                          product.data()['active'] != false,
-                                    )
-                                    ? _lines[i].productId
-                                    : null,
-                                decoration: const InputDecoration(
-                                  labelText: 'Product',
-                                ),
-                                items: products
-                                    .where(
-                                      (product) =>
-                                          product.data()['active'] != false,
-                                    )
-                                    .map(
-                                      (product) => DropdownMenuItem(
-                                        value: product.id,
-                                        child: Text(
-                                          product.data()['name'] as String? ??
-                                              'Unnamed product',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                validator: (value) =>
-                                    value == null ? 'Choose a product.' : null,
-                                onChanged: (value) =>
-                                    setState(() => _lines[i].productId = value),
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Find product by barcode',
-                              onPressed: () async {
-                                final code = await showBarcodeScanner(context);
-                                if (code == null || !mounted) return;
-                                final product = products
-                                    .where(
-                                      (product) =>
-                                          product.data()['active'] != false &&
-                                          (product.data()['barcode']
-                                                          as String? ??
-                                                      '')
-                                                  .trim()
-                                                  .toUpperCase() ==
-                                              code.trim().toUpperCase(),
-                                    )
-                                    .firstOrNull;
-                                if (product == null) {
-                                  _message('No product matches that barcode.');
-                                  return;
-                                }
-                                setState(
-                                  () => _lines[i].productId = product.id,
-                                );
-                              },
-                              icon: const Icon(Icons.qr_code_scanner),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _intInput(
-                                _lines[i].quantity,
-                                'Qty',
-                                min: 1,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 2,
-                              child: MoneyAmountField(
-                                controller: _lines[i].price,
-                                label: 'Unit price ($_currency)',
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: _lines.length == 1
-                                  ? null
-                                  : () => setState(
-                                      () => _lines.removeAt(i).dispose(),
-                                    ),
-                              icon: const Icon(Icons.remove_circle_outline),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: MoneyAmountField(
-                                controller: _lines[i].discount,
-                                label: 'Line discount ($_currency)',
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: MoneyAmountField(
-                                controller: _lines[i].tax,
-                                label: 'Line tax ($_currency)',
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
                       ],
-                      if (_lines.length < 6)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => setState(
-                              () => _lines.add(_PurchaseLineInput()),
-                            ),
-                            icon: const Icon(Icons.add),
-                            label: const Text('Add item'),
-                          ),
-                        ),
-                      const Divider(),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: MoneyAmountField(
-                              controller: _shipping,
-                              label: 'Shipping ($_currency)',
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: MoneyAmountField(
-                              controller: _insurance,
-                              label: 'Insurance ($_currency)',
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: MoneyAmountField(
-                              controller: _customs,
-                              label: 'Customs ($_currency)',
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: MoneyAmountField(
-                              controller: _other,
-                              label: 'Other costs ($_currency)',
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: _notes,
-                        minLines: 2,
-                        maxLines: 3,
-                        decoration: const InputDecoration(labelText: 'Notes'),
-                      ),
-                      TextFormField(
-                        controller: _paymentTerms,
-                        decoration: const InputDecoration(
-                          labelText: 'Payment terms',
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -857,7 +667,11 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: _busy || suppliers.isEmpty || products.isEmpty
+                onPressed:
+                    _busy ||
+                        suppliers.isEmpty ||
+                        products.isEmpty ||
+                        !hasExchangeRate
                     ? null
                     : () => _save(suppliers, products),
                 child: _busy
@@ -869,7 +683,7 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
                     : Text(
                         widget.initial == null
                             ? 'Record purchase'
-                            : 'Duplicate purchase',
+                            : 'Copy purchase',
                       ),
               ),
             ],
@@ -884,13 +698,9 @@ class _PurchaseLineInput {
   String? productId;
   final quantity = TextEditingController(text: '1');
   final price = TextEditingController(text: '0.00');
-  final discount = TextEditingController(text: '0.00');
-  final tax = TextEditingController();
   void dispose() {
     quantity.dispose();
     price.dispose();
-    discount.dispose();
-    tax.dispose();
   }
 }
 
@@ -905,22 +715,6 @@ Widget _intInput(
   validator: (value) {
     final number = int.tryParse(value ?? '');
     return number == null || number < min ? 'Enter an integer ≥ $min.' : null;
-  },
-);
-
-Widget _rateInput(
-  TextEditingController controller, {
-  required ValueChanged<String> onChanged,
-}) => TextFormField(
-  controller: controller,
-  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-  decoration: const InputDecoration(labelText: 'FX rate to USD'),
-  onChanged: onChanged,
-  validator: (value) {
-    final number = double.tryParse(value ?? '');
-    return number == null || !number.isFinite || number <= 0 || number > 1000
-        ? 'Enter a rate greater than 0 and no more than 1000.'
-        : null;
   },
 );
 
@@ -1182,6 +976,3 @@ DateTime? _documentDate(Object? value) => switch (value) {
   DateTime date => date,
   _ => null,
 };
-
-String _formatDate(DateTime value) =>
-    '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';

@@ -17,8 +17,10 @@ live Firebase deployment or a production certification.
   document uploads with in-app sharing, plus purchase-order, invoice, payment-proof,
   goods-receipt, and expense attachments with in-app sharing, and PDF/Excel
   exports for product/category/supplier/customer directories.
-- **Purchasing and receiving:** purchase order creation with integer minor-unit
-  calculations and allocated import charges, supplier payments, shipments with
+- **Purchasing and receiving:** simple purchase entry with supplier, products,
+  quantities, and unit prices; currency follows the supplier settings, stock
+  updates when saved, and purchase totals use integer minor-unit calculations.
+  Supplier payments, shipments with
   per-order/product quantity allocations and a recorded status timeline,
   partial goods receipt with documents and shipment-allocation validation on
   the backend, idempotency, weighted average cost, movement audit,

@@ -1,0 +1,22 @@
+{
+  "name": "inventory-functions",
+  "private": true,
+  "engines": {
+    "node": "22"
+  },
+  "type": "module",
+  "scripts": {
+    "lint": "node --check index.js && node --check scripts/bootstrap-admin.mjs && node --check domain/financial.js && node --check domain/shipment.js",
+    "test": "node --test test/financial.test.mjs test/shipment.test.mjs",
+    "test:storage": "node test/storage-rules.test.mjs"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
+    "firebase-admin": "^14.6.0",
+    "firebase-functions": "^7.4.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0"
+  }
+}

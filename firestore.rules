@@ -1,0 +1,289 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function hasRole(role) {
+      return signedIn() && request.auth.token.role == role;
+    }
+
+    function hasAnyRole(roles) {
+      return signedIn() && (
+        request.auth.token.role == roles[0]
+        || (roles.size() > 1 && request.auth.token.role == roles[1])
+        || (roles.size() > 2 && request.auth.token.role == roles[2])
+        || (roles.size() > 3 && request.auth.token.role == roles[3])
+        || (roles.size() > 4 && request.auth.token.role == roles[4])
+      );
+    }
+
+    function recordMetadataValid() {
+      return request.resource.data.active is bool
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function productImageAtValid(paths, index, productId) {
+      return paths.size() <= index
+        || (paths[index] is string
+          && paths[index].matches('^products/' + productId + '/[^/]{1,150}$'));
+    }
+
+    function productImagePathsValid(productId) {
+      return !request.resource.data.keys().hasAny(['imagePaths'])
+        || (request.resource.data.imagePaths is list
+          && request.resource.data.imagePaths.size() <= 5
+          && productImageAtValid(request.resource.data.imagePaths, 0, productId)
+          && productImageAtValid(request.resource.data.imagePaths, 1, productId)
+          && productImageAtValid(request.resource.data.imagePaths, 2, productId)
+          && productImageAtValid(request.resource.data.imagePaths, 3, productId)
+          && productImageAtValid(request.resource.data.imagePaths, 4, productId)
+          && (request.resource.data.imagePaths.size() == 0
+            ? request.resource.data.imagePath == ''
+            : request.resource.data.imagePath == request.resource.data.imagePaths[0]));
+    }
+
+    function productImagePathValid(productId) {
+      return !request.resource.data.keys().hasAny(['imagePath'])
+        || request.resource.data.imagePath == ''
+        || (request.resource.data.imagePath is string
+          && request.resource.data.imagePath.matches('^products/' + productId + '/[^/]{1,150}$'));
+    }
+
+    function documentAttachmentValid(folder, recordId) {
+      return (!request.resource.data.keys().hasAny(['attachmentPath'])
+          && !request.resource.data.keys().hasAny(['attachmentName']))
+        || (request.resource.data.attachmentPath is string
+          && request.resource.data.attachmentName is string
+          && request.resource.data.attachmentName.size() <= 180
+          && ((request.resource.data.attachmentPath == ''
+              && request.resource.data.attachmentName == '')
+            || (request.resource.data.attachmentName.size() > 0
+              && request.resource.data.attachmentPath.matches(
+                '^' + folder + '/' + recordId + '/[^/]{1,150}$'))));
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && (request.auth.uid == userId || hasRole('administrator'));
+      allow list: if hasRole('administrator');
+      // Identity and role changes are made only by privileged server code.
+      allow create, update, delete: if false;
+    }
+
+    match /audit_logs/{entryId} {
+      allow read: if hasRole('administrator');
+      allow write: if false;
+    }
+
+    match /products/{productId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
+      allow create: if (hasRole('administrator') || hasRole('manager'))
+        && request.resource.data.keys().hasOnly([
+          'name', 'sku', 'description', 'category', 'brand', 'model', 'barcode',
+          'supplier', 'supplierCode', 'originCountry', 'purchaseCostMinor',
+          'purchaseCurrency', 'sellingPriceMinor', 'sellingCurrency', 'minimumStock',
+          'maximumStock', 'unit', 'location', 'notes', 'imagePath', 'imagePaths', 'active', 'createdAt',
+          'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.sku == productId
+        && productId.size() > 0
+        && productId.size() <= 64
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 160
+        && request.resource.data.minimumStock is int
+        && request.resource.data.maximumStock is int
+        && request.resource.data.purchaseCostMinor is int
+        && request.resource.data.sellingPriceMinor is int
+        && productImagePathValid(productId)
+        && productImagePathsValid(productId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && recordMetadataValid();
+      allow update: if (hasRole('administrator') || hasRole('manager'))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'description', 'category', 'brand', 'model', 'barcode',
+          'supplier', 'supplierCode', 'originCountry', 'purchaseCostMinor',
+          'purchaseCurrency', 'sellingPriceMinor', 'sellingCurrency', 'minimumStock',
+          'maximumStock', 'unit', 'location', 'notes', 'imagePath', 'imagePaths', 'active', 'archivedAt',
+          'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.sku == productId
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.minimumStock is int
+        && request.resource.data.maximumStock is int
+        && request.resource.data.purchaseCostMinor is int
+        && request.resource.data.sellingPriceMinor is int
+        && productImagePathValid(productId)
+        && productImagePathsValid(productId)
+        && recordMetadataValid();
+      allow delete: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
+      allow create: if hasAnyRole(['administrator', 'manager'])
+        && request.resource.data.keys().hasOnly([
+          'name', 'description', 'parentCategory', 'active', 'createdAt',
+          'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && recordMetadataValid();
+      allow update: if hasAnyRole(['administrator', 'manager'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'description', 'parentCategory', 'active', 'archivedAt',
+          'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && recordMetadataValid();
+      allow delete: if false;
+    }
+
+    match /suppliers/{supplierId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow create: if hasAnyRole(['administrator', 'manager'])
+        && request.resource.data.keys().hasOnly([
+          'name', 'contactPerson', 'phone', 'whatsapp', 'email', 'country', 'city',
+          'address', 'website', 'paymentTerms', 'currency', 'bankDetails', 'notes',
+          'attachmentPath', 'attachmentName',
+          'active', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && documentAttachmentValid('supplier_documents', supplierId)
+        && recordMetadataValid();
+      allow update: if hasAnyRole(['administrator', 'manager'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'contactPerson', 'phone', 'whatsapp', 'email', 'country', 'city',
+          'address', 'website', 'paymentTerms', 'currency', 'bankDetails', 'notes',
+          'attachmentPath', 'attachmentName',
+          'active', 'archivedAt', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && documentAttachmentValid('supplier_documents', supplierId)
+        && recordMetadataValid();
+      allow delete: if false;
+    }
+
+    match /customers/{customerId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
+      allow create: if hasAnyRole(['administrator', 'manager', 'sales'])
+        && request.resource.data.keys().hasOnly([
+          'name', 'customerType', 'phone', 'whatsapp', 'email', 'address', 'city',
+          'country', 'taxNumber', 'creditLimitMinor', 'currency', 'paymentTerms',
+          'notes', 'attachmentPath', 'attachmentName', 'active', 'createdAt',
+          'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.creditLimitMinor is int
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && documentAttachmentValid('customer_documents', customerId)
+        && recordMetadataValid();
+      allow update: if hasAnyRole(['administrator', 'manager', 'sales'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'customerType', 'phone', 'whatsapp', 'email', 'address', 'city',
+          'country', 'taxNumber', 'creditLimitMinor', 'currency', 'paymentTerms',
+          'notes', 'attachmentPath', 'attachmentName', 'active', 'archivedAt',
+          'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.creditLimitMinor is int
+        && documentAttachmentValid('customer_documents', customerId)
+        && recordMetadataValid();
+      allow delete: if false;
+    }
+
+    match /inventory_balances/{balanceId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
+      allow write: if false;
+    }
+
+    match /warehouses/{warehouseId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
+      allow write: if false;
+    }
+
+    match /settings/{settingId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
+      allow write: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow write: if false;
+    }
+
+    match /purchase_orders/{orderId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow write: if false;
+    }
+
+    match /shipments/{shipmentId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow write: if false;
+    }
+
+    match /goods_receipts/{receiptId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow write: if false;
+    }
+
+    match /stock_movements/{movementId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow write: if false;
+    }
+
+    match /stock_operations/{operationId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow write: if false;
+    }
+
+    match /supplier_payments/{paymentId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'accountant']);
+      allow write: if false;
+    }
+
+    match /supplier_refunds/{refundId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'accountant']);
+      allow write: if false;
+    }
+
+    match /sales_invoices/{invoiceId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
+      allow write: if false;
+    }
+
+    match /customer_payments/{paymentId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
+      allow write: if false;
+    }
+
+    match /customer_refunds/{refundId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'accountant']);
+      allow write: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'accountant']);
+      allow write: if false;
+    }
+
+    // Phase 1 deliberately keeps business collections closed. Each later phase
+    // must add narrow read rules and server-owned writes alongside its workflow.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

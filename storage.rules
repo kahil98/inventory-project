@@ -1,0 +1,92 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function hasAnyRole(roles) {
+      return request.auth != null && request.auth.token.role in roles;
+    }
+
+    match /products/{productId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager'])
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if hasAnyRole(['administrator', 'manager']);
+    }
+
+    match /supplier_documents/{supplierId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager'])
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)');
+      allow delete: if hasAnyRole(['administrator', 'manager']);
+    }
+
+    match /customer_documents/{customerId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager', 'sales'])
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)');
+      allow delete: if hasAnyRole(['administrator', 'manager', 'sales']);
+    }
+
+    match /business_assets/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator'])
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png)');
+      allow delete: if hasAnyRole(['administrator']);
+    }
+
+    match /purchase_documents/{orderId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager'])
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)');
+      allow delete: if hasAnyRole(['administrator', 'manager']);
+    }
+
+    match /invoice_documents/{invoiceId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager', 'sales'])
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)');
+      allow delete: if hasAnyRole(['administrator', 'manager', 'sales']);
+    }
+
+    match /supplier_payment_documents/{paymentId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager', 'accountant'])
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)');
+      allow delete: if hasAnyRole(['administrator', 'manager', 'accountant']);
+    }
+
+    match /customer_payment_documents/{paymentId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant'])
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)');
+      allow delete: if hasAnyRole(['administrator', 'manager', 'sales', 'accountant']);
+    }
+
+    match /goods_receipt_documents/{receiptId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager', 'warehouse'])
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)');
+      allow delete: if hasAnyRole(['administrator', 'manager', 'warehouse']);
+    }
+
+    match /expense_documents/{expenseId}/{fileName} {
+      allow read: if hasAnyRole(['administrator', 'manager', 'accountant']);
+      allow create, update: if hasAnyRole(['administrator', 'manager', 'accountant'])
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)');
+      allow delete: if hasAnyRole(['administrator', 'manager', 'accountant']);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -178,7 +178,6 @@ export const createStockLevelNotification = onDocumentWritten(
       transaction.create(notificationRef, {
         type, productId: balance.productId,
         productName: product.name ?? balance.productId,
-        sku: product.sku ?? balance.productId,
         warehouseId: balance.warehouseId ?? 'default',
         onHand: currentQuantity, minimumStock: minimum,
         readBy: [], createdAt: FieldValue.serverTimestamp(),
@@ -319,12 +318,12 @@ function pushCopy(notification) {
     case 'low_stock':
       return {
         title: 'Low stock',
-        body: `${notification.sku ?? 'Product'} · ${notification.productName ?? ''}: ${notification.onHand ?? 0} on hand.`,
+        body: `${notification.productName ?? 'Product'}: ${notification.onHand ?? 0} on hand.`,
       };
     case 'out_of_stock':
       return {
         title: 'Out of stock',
-        body: `${notification.sku ?? 'Product'} · ${notification.productName ?? ''} has no available stock.`,
+        body: `${notification.productName ?? 'Product'} has no available stock.`,
       };
     case 'overdue_invoice':
       return {
@@ -519,7 +518,8 @@ export const createPurchaseOrder = callable(purchasingRoles, async (request) => 
       ).totalMinor;
       return {
         ...line, taxMinor, totalMinor,
-        productName: product.data().name, sku: product.data().sku ?? product.id,
+        productName: product.data().name,
+        barcode: product.data().barcode ?? '',
       };
     });
     const sequence = counterSnapshot.exists && counterSnapshot.data().year === year
@@ -535,7 +535,8 @@ export const createPurchaseOrder = callable(purchasingRoles, async (request) => 
     const totalMinor = sumMinor([subtotalMinor - discountMinor, taxMinor, additionalCostMinor], 'Purchase total');
     const costs = allocateByBasis(additionalCostMinor, lines.map((line) => ({ basis: line.grossMinor })));
     const orderLines = lines.map((line, index) => ({
-      productId: line.productId, productName: line.productName, sku: line.sku,
+      productId: line.productId, productName: line.productName,
+      barcode: line.barcode,
       quantity: line.quantity, receivedQty: 0, damagedQty: 0, missingQty: 0,
       unitPriceMinor: line.unitPriceMinor, discountMinor: line.discountMinor,
       taxMinor: line.taxMinor, totalMinor: line.totalMinor,
@@ -653,7 +654,11 @@ export const updatePurchaseOrderDraft = callable(purchasingRoles, async (request
       if (!product.exists || product.data().active === false) {
         throw new HttpsError('not-found', 'An order product is missing or archived.');
       }
-      return { ...line, productName: product.data().name, sku: product.data().sku ?? product.id };
+      return {
+        ...line,
+        productName: product.data().name,
+        barcode: product.data().barcode ?? '',
+      };
     });
     const subtotalMinor = sumMinor(enriched.map((line) => line.grossMinor), 'Purchase subtotal');
     const discountMinor = sumMinor(enriched.map((line) => line.discountMinor), 'Purchase discount');
@@ -662,7 +667,8 @@ export const updatePurchaseOrderDraft = callable(purchasingRoles, async (request
     const totalMinor = sumMinor([subtotalMinor - discountMinor, taxMinor, additionalCostMinor], 'Purchase total');
     const costs = allocateByBasis(additionalCostMinor, enriched.map((line) => ({ basis: line.grossMinor })));
     const orderLines = enriched.map((line, index) => ({
-      productId: line.productId, productName: line.productName, sku: line.sku,
+      productId: line.productId, productName: line.productName,
+      barcode: line.barcode,
       quantity: line.quantity, receivedQty: 0, damagedQty: 0, missingQty: 0,
       unitPriceMinor: line.unitPriceMinor, discountMinor: line.discountMinor,
       taxMinor: line.taxMinor, totalMinor: line.totalMinor,
@@ -1386,7 +1392,7 @@ export const createSalesInvoice = callable(['administrator', 'manager', 'sales']
       catch (error) { throw new HttpsError('invalid-argument', error.message); }
       return {
         productId: line.productId, productName: productData.name,
-        sku: productData.sku ?? product.id, quantity: line.quantity,
+        barcode: productData.barcode ?? '', quantity: line.quantity,
         unitPriceMinor, discountMinor: line.discountMinor, taxMinor,
         subtotalMinor: lineTotal.subtotalMinor, totalMinor: lineTotal.totalMinor,
       };
@@ -1458,7 +1464,7 @@ export const confirmSalesInvoice = callable(['administrator', 'manager', 'sales'
       const onHand = balance?.onHand ?? 0;
       const reserved = balance?.reserved ?? 0;
       if (!Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) || line.quantity > onHand - reserved) {
-        throw new HttpsError('failed-precondition', `Not enough available stock for ${line.sku}.`);
+        throw new HttpsError('failed-precondition', `Not enough available stock for ${line.productName ?? 'product'}.`);
       }
       const averageCostMinor = integer(balance.averageCostMinor ?? 0, 'Average cost', { max: Number.MAX_SAFE_INTEGER });
       if (BigInt(line.quantity) * BigInt(averageCostMinor) > BigInt(Number.MAX_SAFE_INTEGER)) {

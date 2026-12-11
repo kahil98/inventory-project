@@ -13,16 +13,16 @@ try {
   const salesStorage = env.authenticatedContext('sales', { role: 'sales' }).storage();
   const guestStorage = env.unauthenticatedContext().storage();
 
-  const productImage = ref(managerStorage, 'products/SKU-1/photo.jpg');
+  const productImage = ref(managerStorage, 'products/product-1/photo.jpg');
   await assertSucceeds(uploadBytes(productImage, new Uint8Array([1, 2, 3]), {
     contentType: 'image/jpeg',
   }));
   await assertFails(uploadBytes(
-    ref(managerStorage, 'products/SKU-1/document.pdf'),
+    ref(managerStorage, 'products/product-1/document.pdf'),
     new Uint8Array([1, 2, 3]),
     { contentType: 'application/pdf' },
   ));
-  await assertFails(getBytes(ref(guestStorage, 'products/SKU-1/photo.jpg')));
+  await assertFails(getBytes(ref(guestStorage, 'products/product-1/photo.jpg')));
 
   await assertSucceeds(uploadBytes(
     ref(salesStorage, 'customer_documents/CUSTOMER-1/receipt.pdf'),

@@ -251,7 +251,6 @@ class _OrderCard extends ConsumerWidget {
                     return ExportService.shareExcel(
                       title: 'Purchase order ${data['number'] ?? order.id}',
                       headers: const [
-                        'SKU',
                         'Product',
                         'Quantity',
                         'Unit price',
@@ -264,7 +263,6 @@ class _OrderCard extends ConsumerWidget {
                           data['items'] as List<dynamic>? ?? const [],
                         ).map(
                           (line) => [
-                            line['sku'] ?? '',
                             line['productName'] ?? '',
                             line['quantity'] ?? 0,
                             _minor(line, 'unitPriceMinor') / 100,
@@ -274,7 +272,7 @@ class _OrderCard extends ConsumerWidget {
                           ],
                         ),
                         for (final entry in summaries)
-                          ['', entry.key, '', '', '', '', entry.value / 100],
+                          [entry.key, '', '', '', '', entry.value / 100],
                       ],
                       subtitle:
                           '${data['supplierName'] ?? ''} · $status · $currency · ${_documentDate(data['orderDate']) ?? ''}',
@@ -427,7 +425,7 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
         initial['items'] as List<dynamic>? ?? const [],
       )) {
         final line = _PurchaseLineInput();
-        line.sku.text = item['sku'] as String? ?? '';
+        line.productId = item['productId'] as String? ?? item['sku'] as String?;
         line.quantity.text = '${item['quantity'] ?? 1}';
         line.price.text = minorUnitsText(item['unitPriceMinor']);
         line.discount.text = minorUnitsText(item['discountMinor']);
@@ -524,21 +522,15 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
     final supplierId =
         _supplierId ?? (suppliers.isEmpty ? null : suppliers.first.id);
     if (supplierId == null) return;
-    final bySku = <String, String>{};
-    for (final product in products) {
-      final data = product.data();
-      bySku[(data['sku'] as String? ?? product.id).toUpperCase()] = product.id;
-      final barcode = data['barcode'] as String?;
-      if (barcode != null && barcode.trim().isNotEmpty) {
-        bySku[barcode.trim().toUpperCase()] = product.id;
-      }
-    }
+    final activeProductIds = products
+        .where((product) => product.data()['active'] != false)
+        .map((product) => product.id)
+        .toSet();
     final lines = <Map<String, dynamic>>[];
     for (final line in _lines) {
-      final sku = line.sku.text.trim().toUpperCase();
-      final productId = bySku[sku];
-      if (productId == null) {
-        _message('SKU $sku was not found in active products.');
+      final productId = line.productId;
+      if (productId == null || !activeProductIds.contains(productId)) {
+        _message('Choose an active product for every purchase line.');
         return;
       }
       lines.add({
@@ -801,36 +793,64 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
                           children: [
                             Expanded(
                               flex: 3,
-                              child: TextFormField(
-                                controller: _lines[i].sku,
-                                decoration: const InputDecoration(
-                                  labelText: 'Product SKU',
-                                ),
-                                validator: (v) =>
-                                    v == null ||
-                                        !products.any((p) {
-                                          final data = p.data();
-                                          final lookup = v.trim().toUpperCase();
-                                          return (data['sku'] as String? ??
-                                                          p.id)
-                                                      .toUpperCase() ==
-                                                  lookup ||
-                                              (data['barcode'] as String? ?? '')
-                                                      .trim()
-                                                      .toUpperCase() ==
-                                                  lookup;
-                                        })
-                                    ? 'Choose an active product SKU'
+                              child: DropdownButtonFormField<String>(
+                                initialValue:
+                                    products.any(
+                                      (product) =>
+                                          product.id == _lines[i].productId &&
+                                          product.data()['active'] != false,
+                                    )
+                                    ? _lines[i].productId
                                     : null,
+                                decoration: const InputDecoration(
+                                  labelText: 'Product',
+                                ),
+                                items: products
+                                    .where(
+                                      (product) =>
+                                          product.data()['active'] != false,
+                                    )
+                                    .map(
+                                      (product) => DropdownMenuItem(
+                                        value: product.id,
+                                        child: Text(
+                                          product.data()['name'] as String? ??
+                                              'Unnamed product',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                validator: (value) =>
+                                    value == null ? 'Choose a product.' : null,
+                                onChanged: (value) =>
+                                    setState(() => _lines[i].productId = value),
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Scan barcode',
+                              tooltip: 'Find product by barcode',
                               onPressed: () async {
                                 final code = await showBarcodeScanner(context);
-                                if (code != null && mounted) {
-                                  setState(() => _lines[i].sku.text = code);
+                                if (code == null || !mounted) return;
+                                final product = products
+                                    .where(
+                                      (product) =>
+                                          product.data()['active'] != false &&
+                                          (product.data()['barcode']
+                                                          as String? ??
+                                                      '')
+                                                  .trim()
+                                                  .toUpperCase() ==
+                                              code.trim().toUpperCase(),
+                                    )
+                                    .firstOrNull;
+                                if (product == null) {
+                                  _message('No product matches that barcode.');
+                                  return;
                                 }
+                                setState(
+                                  () => _lines[i].productId = product.id,
+                                );
                               },
                               icon: const Icon(Icons.qr_code_scanner),
                             ),
@@ -970,13 +990,12 @@ class _PurchaseOrderFormState extends ConsumerState<_PurchaseOrderForm> {
 }
 
 class _PurchaseLineInput {
-  final sku = TextEditingController();
+  String? productId;
   final quantity = TextEditingController(text: '1');
   final price = TextEditingController(text: '0.00');
   final discount = TextEditingController(text: '0.00');
   final tax = TextEditingController();
   void dispose() {
-    sku.dispose();
     quantity.dispose();
     price.dispose();
     discount.dispose();

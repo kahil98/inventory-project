@@ -122,7 +122,6 @@ class _InventoryContent extends ConsumerWidget {
           return _InventoryRow(
             id: doc.id,
             name: product['name'] as String? ?? doc.id,
-            sku: product['sku'] as String? ?? doc.id,
             category: product['category'] as String? ?? '',
             quantity: balance.quantity,
             reserved: balance.reserved,
@@ -206,7 +205,6 @@ class _InventoryContent extends ConsumerWidget {
                 child: DataTable(
                   columns: const [
                     DataColumn(label: Text('Product')),
-                    DataColumn(label: Text('SKU')),
                     DataColumn(label: Text('Category')),
                     DataColumn(label: Text('On hand'), numeric: true),
                     DataColumn(label: Text('Reserved'), numeric: true),
@@ -220,7 +218,6 @@ class _InventoryContent extends ConsumerWidget {
                       DataRow(
                         cells: [
                           DataCell(Text(row.name)),
-                          DataCell(Text(row.sku)),
                           DataCell(Text(row.category)),
                           DataCell(Text('${row.quantity}')),
                           DataCell(Text('${row.reserved}')),
@@ -244,7 +241,7 @@ class _InventoryContent extends ConsumerWidget {
                 child: ListTile(
                   leading: const Icon(Icons.inventory_2_outlined),
                   title: Text(row.name),
-                  subtitle: Text('${row.sku} · ${row.category}'),
+                  subtitle: Text(row.category),
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -332,7 +329,7 @@ class _StockOperationDialogState extends ConsumerState<_StockOperationDialog> {
                           (doc) => DropdownMenuItem(
                             value: doc.id,
                             child: Text(
-                              '${doc.data()['sku'] ?? doc.id} · ${doc.data()['name'] ?? ''}',
+                              '${doc.data()['name'] ?? 'Unnamed product'}',
                             ),
                           ),
                         )
@@ -488,7 +485,9 @@ class _StockOperationDialogState extends ConsumerState<_StockOperationDialog> {
     final match = widget.products.where((doc) {
       final data = doc.data();
       return data['active'] != false &&
-          (data['barcode'] == code || data['sku'] == code || doc.id == code);
+          ((data['barcode'] as String? ?? '').trim().toUpperCase() ==
+                  code.trim().toUpperCase() ||
+              doc.id == code);
     }).firstOrNull;
     if (match == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -511,7 +510,6 @@ class _InventoryRow {
   const _InventoryRow({
     required this.id,
     required this.name,
-    required this.sku,
     required this.category,
     required this.quantity,
     required this.reserved,
@@ -520,7 +518,7 @@ class _InventoryRow {
     required this.currency,
     required this.valueMinor,
   });
-  final String id, name, sku, category, currency;
+  final String id, name, category, currency;
   final int quantity, reserved, minimum, maximum, valueMinor;
 }
 

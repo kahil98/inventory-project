@@ -85,8 +85,7 @@ class _NotificationCard extends ConsumerWidget {
     final type = data['type'] as String? ?? 'low_stock';
     final created = (data['createdAt'] as Timestamp?)?.toDate();
     final title = switch (type) {
-      'out_of_stock' =>
-        'Out of stock · ${data['productName'] ?? data['sku'] ?? ''}',
+      'out_of_stock' => 'Out of stock · ${data['productName'] ?? ''}',
       'overdue_invoice' => 'Overdue invoice · ${data['invoiceNumber'] ?? ''}',
       'delayed_shipment' =>
         'Delayed shipment · ${data['trackingNumber'] ?? data['shipmentId'] ?? ''}',
@@ -94,11 +93,11 @@ class _NotificationCard extends ConsumerWidget {
         'Shipment arriving soon · ${data['trackingNumber'] ?? data['shipmentId'] ?? ''}',
       'shipment_arrived' =>
         'Shipment arrived · ${data['trackingNumber'] ?? data['shipmentId'] ?? ''}',
-      _ => 'Low stock · ${data['productName'] ?? data['sku'] ?? ''}',
+      _ => 'Low stock · ${data['productName'] ?? ''}',
     };
     final subtitle = switch (type) {
       'out_of_stock' || 'low_stock' =>
-        'SKU ${data['sku'] ?? ''} · ${data['onHand'] ?? 0} on hand · minimum ${data['minimumStock'] ?? 0} · warehouse ${data['warehouseId'] ?? 'default'}',
+        '${data['onHand'] ?? 0} on hand · minimum ${data['minimumStock'] ?? 0} · warehouse ${data['warehouseId'] ?? 'default'}',
       'overdue_invoice' =>
         '${data['customerName'] ?? ''} · Due ${_dateValue(data['dueDate'])} · Balance ${data['currency'] ?? 'USD'} ${(((data['remainingMinor'] as num?)?.toInt() ?? 0) / 100).toStringAsFixed(2)}',
       _ =>

@@ -255,7 +255,8 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
                 onPressed: () => _shareAttachment(doc),
                 icon: const Icon(Icons.attach_file_outlined),
               ),
-            if (widget.collection == 'products')
+            if (widget.collection == 'products' &&
+                (data['barcode'] as String? ?? '').trim().isNotEmpty)
               IconButton(
                 tooltip: 'Print barcode label',
                 onPressed: () => _shareBarcodeLabel(data, doc.id),
@@ -286,7 +287,6 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
     try {
       await ExportService.shareBarcodeLabel(
         productName: data['name'] as String? ?? productId,
-        sku: data['sku'] as String? ?? productId,
         barcode: data['barcode'] as String? ?? '',
       );
     } catch (error) {
@@ -298,7 +298,7 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
 
   String _subtitle(Map<String, dynamic> data) {
     final keys = switch (widget.collection) {
-      'products' => ['sku', 'category', 'brand', 'model', 'barcode'],
+      'products' => ['category', 'brand', 'model', 'barcode'],
       'categories' => ['parentCategory', 'description'],
       'suppliers' => ['contactPerson', 'country', 'phone', 'email'],
       'customers' => ['customerType', 'phone', 'email', 'city'],
@@ -361,14 +361,19 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
     if (result == null) return;
     final values = Map<String, dynamic>.from(result.values);
     final repository = ref.read(masterDataRepositoryProvider);
+    final recordId =
+        existing?.id ??
+        (_spec.collection == 'products'
+            ? FirebaseFirestore.instance.collection('products').doc().id
+            : null);
     final uploadedImagePaths = <String>[];
     try {
       if (_spec.collection == 'products' && result.pendingImages.isNotEmpty) {
-        final sku = (values['sku'] as String).trim().toUpperCase();
+        final productId = recordId!;
         for (var index = 0; index < result.pendingImages.length; index++) {
           final image = result.pendingImages[index];
           final imagePath =
-              'products/$sku/${DateTime.now().microsecondsSinceEpoch + index}.${image.extension}';
+              'products/$productId/${DateTime.now().microsecondsSinceEpoch + index}.${image.extension}';
           uploadedImagePaths.add(imagePath);
           await FirebaseStorage.instance
               .ref(imagePath)
@@ -381,7 +386,7 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
         values['imagePaths'] = imagePaths;
         values['imagePath'] = imagePaths.firstOrNull ?? '';
       }
-      final savedId = await repository.save(_spec, values, id: existing?.id);
+      final savedId = await repository.save(_spec, values, id: recordId);
       String? uploadedDocumentPath;
       if (result.pendingDocument != null) {
         final folder = _spec.collection == 'suppliers'
@@ -658,9 +663,6 @@ class _RecordFormState extends State<_RecordForm> {
                 _attachmentField(),
                 const SizedBox(height: 14),
               ],
-              if (widget.spec.collection == 'products' &&
-                  widget.existingId != null)
-                const Text('SKU is fixed after a product is created.'),
             ],
           ),
         ),
@@ -694,13 +696,8 @@ class _RecordFormState extends State<_RecordForm> {
     final isNumber =
         field.kind == RecordFieldKind.money ||
         field.kind == RecordFieldKind.number;
-    final isSkuLocked =
-        widget.spec.collection == 'products' &&
-        field.key == 'sku' &&
-        widget.existingId != null;
     return TextFormField(
       controller: _controllers[field.key],
-      readOnly: isSkuLocked,
       minLines: isLong ? 2 : 1,
       maxLines: isLong ? 4 : 1,
       keyboardType: isNumber
@@ -729,10 +726,6 @@ class _RecordFormState extends State<_RecordForm> {
           if (number == null || number < 0) {
             return 'Enter a non-negative whole number.';
           }
-        }
-        if (field.key == 'sku' &&
-            !RegExp(r'^[A-Za-z0-9._-]{1,64}$').hasMatch(text)) {
-          return 'Use 1–64 letters, numbers, dots, dashes, or underscores.';
         }
         return null;
       },
@@ -974,9 +967,7 @@ class _RecordFormState extends State<_RecordForm> {
         values[field.key] =
             int.tryParse(_controllers[field.key]!.text.trim()) ?? 0;
       } else {
-        var value = _controllers[field.key]!.text.trim();
-        if (field.key == 'sku') value = value.toUpperCase();
-        values[field.key] = value;
+        values[field.key] = _controllers[field.key]!.text.trim();
       }
     }
     if (widget.spec.collection == 'products') {

@@ -81,13 +81,12 @@ service cloud.firestore {
       allow read: if hasAnyRole(['administrator', 'manager', 'warehouse', 'sales', 'accountant']);
       allow create: if (hasRole('administrator') || hasRole('manager'))
         && request.resource.data.keys().hasOnly([
-          'name', 'sku', 'description', 'category', 'brand', 'model', 'barcode',
+          'name', 'description', 'category', 'brand', 'model', 'barcode',
           'supplier', 'supplierCode', 'originCountry', 'purchaseCostMinor',
           'purchaseCurrency', 'sellingPriceMinor', 'sellingCurrency', 'minimumStock',
           'maximumStock', 'unit', 'location', 'notes', 'imagePath', 'imagePaths', 'active', 'createdAt',
           'createdBy', 'updatedAt', 'updatedBy'
         ])
-        && request.resource.data.sku == productId
         && productId.size() > 0
         && productId.size() <= 64
         && request.resource.data.name is string
@@ -110,7 +109,6 @@ service cloud.firestore {
           'maximumStock', 'unit', 'location', 'notes', 'imagePath', 'imagePaths', 'active', 'archivedAt',
           'updatedAt', 'updatedBy'
         ])
-        && request.resource.data.sku == productId
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.minimumStock is int

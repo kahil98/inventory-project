@@ -279,7 +279,7 @@ class _ReceiptDialogState extends ConsumerState<_ReceiptDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${line.item['productName']} · ${line.item['sku']}',
+                      '${line.item['productName'] ?? 'Product'}',
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     Text(
@@ -505,7 +505,9 @@ class _ReceiptDialogState extends ConsumerState<_ReceiptDialog> {
     final code = await showBarcodeScanner(context);
     if (code == null || !mounted) return;
     final line = _lines.where((line) {
-      return line.item['sku'] == code || line.item['productId'] == code;
+      return line.item['barcode'] == code ||
+          line.item['sku'] == code ||
+          line.item['productId'] == code;
     }).firstOrNull;
     if (line == null) {
       ScaffoldMessenger.of(context).showSnackBar(

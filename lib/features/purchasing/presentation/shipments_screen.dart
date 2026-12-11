@@ -151,7 +151,7 @@ class _ShipmentCard extends ConsumerWidget {
             dense: true,
             leading: const Icon(Icons.inventory_2_outlined, size: 18),
             title: Text(
-              '${orderData?['number'] ?? orderId} · ${line?['productName'] ?? line?['sku'] ?? productId}',
+              '${orderData?['number'] ?? orderId} · ${line?['productName'] ?? 'Product'}',
             ),
             subtitle: Text('Allocated $allocated · Reconciled $resolved'),
           ),
@@ -505,7 +505,7 @@ class _ShipmentFormState extends State<_ShipmentForm> {
       child: Row(
         children: [
           Expanded(
-            child: Text('${line['productName'] ?? line['sku']} · max $maximum'),
+            child: Text('${line['productName'] ?? 'Product'} · max $maximum'),
           ),
           SizedBox(
             width: 120,
@@ -551,7 +551,7 @@ class _ShipmentFormState extends State<_ShipmentForm> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Quantity for ${line['productName'] ?? line['sku']} must be between 1 and $maximum.',
+                'Quantity for ${line['productName'] ?? 'Product'} must be between 1 and $maximum.',
               ),
             ),
           );

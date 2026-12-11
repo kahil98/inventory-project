@@ -33,27 +33,20 @@ class MasterDataRepository {
     if (uid == null) throw StateError('Sign in to save records.');
     final now = FieldValue.serverTimestamp();
     if (spec.collection == 'products') {
-      final sku = (values['sku'] as String).trim().toUpperCase();
-      final ref = _firestore.collection('products').doc(sku);
+      final productId = id ?? _firestore.collection('products').doc().id;
+      final ref = _firestore.collection('products').doc(productId);
       await _firestore.runTransaction((transaction) async {
         final existing = await transaction.get(ref);
-        if (existing.exists && (id == null || id != sku)) {
-          throw StateError('That SKU is already in use.');
-        }
-        if (id != null && id != sku) {
-          throw StateError('A product SKU cannot change after creation.');
-        }
         transaction.set(ref, {
           ...values,
-          'sku': sku,
           'active': true,
           if (!existing.exists) 'createdAt': now,
           if (!existing.exists) 'createdBy': uid,
           'updatedAt': now,
           'updatedBy': uid,
-        }, SetOptions(merge: true));
+        }, SetOptions(merge: existing.exists));
       });
-      return sku;
+      return productId;
     }
     final ref = id == null
         ? _firestore.collection(spec.collection).doc()

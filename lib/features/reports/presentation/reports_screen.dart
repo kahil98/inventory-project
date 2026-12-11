@@ -120,7 +120,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               : _dateOf(order, 'createdAt') ?? '',
           order['number'] ?? document.id,
           order['supplierName'] ?? '',
-          rawLine['sku'] ?? '',
           rawLine['productName'] ?? '',
           rawLine['quantity'] ?? 0,
           order['currency'] ?? 'USD',
@@ -323,7 +322,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       final rawLines = data['items'];
       if (rawLines is! List) continue;
       for (final item in rawLines.whereType<Map>()) {
-        final name = '${item['sku'] ?? item['productName'] ?? 'Product'}';
+        final name = '${item['productName'] ?? 'Product'}';
         final old = bestSellers[name] ?? (quantity: 0, revenue: 0);
         bestSellers[name] = (
           quantity: old.quantity + _int(item['quantity']),
@@ -338,7 +337,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               stockByProduct[product.id] ?? (onHand: 0, reserved: 0, value: 0);
           final available = stock.onHand - stock.reserved;
           return <Object?>[
-            data['sku'] ?? product.id,
             data['name'] ?? '',
             data['category'] ?? '',
             stock.onHand,
@@ -348,8 +346,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             stock.value / 100,
           ];
         }).toList()..sort(
-          (a, b) => (a[1] as String).toLowerCase().compareTo(
-            (b[1] as String).toLowerCase(),
+          (a, b) => (a[0] as String).toLowerCase().compareTo(
+            (b[0] as String).toLowerCase(),
           ),
         );
 
@@ -552,7 +550,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     subtitle:
                         'Stock valuation ${_usd(inventoryValue)} · ${DateTime.now().toLocal().toString().substring(0, 10)}',
                     headers: const [
-                      'SKU',
                       'Product',
                       'Category',
                       'On hand',
@@ -571,7 +568,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     title: 'Inventory Report',
                     subtitle: 'Generated ${DateTime.now().toLocal()}',
                     headers: const [
-                      'SKU',
                       'Product',
                       'Category',
                       'On hand',
@@ -595,7 +591,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             scrollDirection: Axis.horizontal,
             child: DataTable(
               columns: const [
-                DataColumn(label: Text('SKU')),
                 DataColumn(label: Text('Product')),
                 DataColumn(label: Text('Category')),
                 DataColumn(label: Text('On hand'), numeric: true),
@@ -761,7 +756,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   'Date',
                   'Purchase order',
                   'Supplier',
-                  'SKU',
                   'Product',
                   'Qty',
                   'Currency',
@@ -784,7 +778,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   'Date',
                   'Purchase order',
                   'Supplier',
-                  'SKU',
                   'Product',
                   'Qty',
                   'Currency',

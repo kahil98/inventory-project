@@ -32,35 +32,35 @@ try {
   await assertSucceeds(getDocs(collection(admin, 'users')));
   await assertFails(getDocs(collection(alice, 'users')));
   await assertFails(setDoc(doc(admin, 'users', 'bob'), { role: 'administrator' }));
-  await assertFails(setDoc(doc(alice, 'products', 'SKU-1'), { stock: 999 }));
-  await assertFails(getDoc(doc(guest, 'products', 'SKU-1')));
+  await assertFails(setDoc(doc(alice, 'products', 'product-1'), { stock: 999 }));
+  await assertFails(getDoc(doc(guest, 'products', 'product-1')));
   await assertSucceeds(getDoc(doc(alice, 'settings', 'business_profile')));
-  await assertSucceeds(setDoc(doc(manager, 'products', 'SKU-1'), {
-    name: 'Cable', sku: 'SKU-1', minimumStock: 2, maximumStock: 20,
+  await assertSucceeds(setDoc(doc(manager, 'products', 'product-1'), {
+    name: 'Cable', minimumStock: 2, maximumStock: 20,
     purchaseCostMinor: 350, sellingPriceMinor: 600,
     active: true, createdBy: 'manager', createdAt: serverTimestamp(),
     updatedBy: 'manager', updatedAt: serverTimestamp(),
   }));
-  await assertSucceeds(getDoc(doc(alice, 'products', 'SKU-1')));
-  await assertSucceeds(updateDoc(doc(manager, 'products', 'SKU-1'), {
-    imagePath: 'products/SKU-1/1730000000000.webp',
+  await assertSucceeds(getDoc(doc(alice, 'products', 'product-1')));
+  await assertSucceeds(updateDoc(doc(manager, 'products', 'product-1'), {
+    imagePath: 'products/product-1/1730000000000.webp',
     imagePaths: [
-      'products/SKU-1/1730000000000.webp',
-      'products/SKU-1/1730000000001.png',
+      'products/product-1/1730000000000.webp',
+      'products/product-1/1730000000001.png',
     ],
     updatedBy: 'manager', updatedAt: serverTimestamp(),
   }));
-  await assertFails(updateDoc(doc(manager, 'products', 'SKU-1'), {
+  await assertFails(updateDoc(doc(manager, 'products', 'product-1'), {
     imagePath: 'https://example.invalid/product.webp',
     updatedBy: 'manager', updatedAt: serverTimestamp(),
   }));
-  await assertFails(updateDoc(doc(alice, 'products', 'SKU-1'), { sellingPriceMinor: 1 }));
-  await assertSucceeds(updateDoc(doc(manager, 'products', 'SKU-1'), {
+  await assertFails(updateDoc(doc(alice, 'products', 'product-1'), { sellingPriceMinor: 1 }));
+  await assertSucceeds(updateDoc(doc(manager, 'products', 'product-1'), {
     active: false, archivedAt: serverTimestamp(), updatedBy: 'manager',
     updatedAt: serverTimestamp(),
   }));
-  await assertFails(setDoc(doc(manager, 'products', 'SKU-2'), {
-    name: 'Duplicate SKU', sku: 'SKU-1', minimumStock: 0, maximumStock: 0,
+  await assertFails(setDoc(doc(manager, 'products', 'product-2'), {
+    name: 'Unsupported product field', sku: 'legacy-code', minimumStock: 0, maximumStock: 0,
     purchaseCostMinor: 0, sellingPriceMinor: 0, active: true,
     createdBy: 'manager', createdAt: serverTimestamp(),
     updatedBy: 'manager', updatedAt: serverTimestamp(),

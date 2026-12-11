@@ -12,11 +12,10 @@ class ExportService {
 
   static Future<void> shareBarcodeLabel({
     required String productName,
-    required String sku,
     required String barcode,
   }) async {
-    final value = barcode.trim().isEmpty ? sku.trim() : barcode.trim();
-    if (value.isEmpty) throw ArgumentError('A SKU or barcode is required.');
+    final value = barcode.trim();
+    if (value.isEmpty) throw ArgumentError('A barcode is required.');
     final document = pw.Document();
     document.addPage(
       pw.Page(
@@ -47,7 +46,7 @@ class ExportService {
         ),
       ),
     );
-    final filename = 'label_${_safeName(sku)}.pdf';
+    final filename = 'label_${_safeName(productName)}.pdf';
     final bytes = await document.save();
     if (kIsWeb) {
       await Printing.sharePdf(bytes: bytes, filename: filename);
@@ -200,7 +199,7 @@ class ExportService {
           pw.SizedBox(height: 16),
           pw.TableHelper.fromTextArray(
             headers: const [
-              'SKU',
+              'Product',
               'Description',
               'Qty',
               'Unit price',
@@ -211,7 +210,6 @@ class ExportService {
             data: items
                 .map(
                   (item) => [
-                    item['sku'] ?? '',
                     item['productName'] ?? item['description'] ?? '',
                     item['quantity'] ?? 0,
                     amount(item['unitPriceMinor']),

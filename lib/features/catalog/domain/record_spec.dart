@@ -46,13 +46,6 @@ const productSpec = RecordSpec(
   canEdit: true,
   fields: [
     RecordField('name', 'Product name', RecordFieldKind.text, required: true),
-    RecordField(
-      'sku',
-      'SKU',
-      RecordFieldKind.text,
-      required: true,
-      hint: 'Letters, numbers, dot, dash, underscore',
-    ),
     RecordField('description', 'Description', RecordFieldKind.multiline),
     RecordField('category', 'Category', RecordFieldKind.text),
     RecordField('brand', 'Brand', RecordFieldKind.text),

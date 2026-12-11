@@ -72,10 +72,7 @@ class _StockMovementsScreenState extends ConsumerState<StockMovementsScreen> {
   ) {
     final products = {
       for (final doc in productDocs)
-        doc.id: (
-          name: doc.data()['name'] as String? ?? doc.id,
-          sku: doc.data()['sku'] as String? ?? doc.id,
-        ),
+        doc.id: (name: doc.data()['name'] as String? ?? doc.id),
     };
     final cutoff = _range == 'all'
         ? null
@@ -91,7 +88,6 @@ class _StockMovementsScreenState extends ConsumerState<StockMovementsScreen> {
       if (query.isEmpty) return true;
       return [
         product?.name ?? data['productId'] ?? '',
-        product?.sku ?? '',
         data['type'] ?? '',
         data['reason'] ?? '',
         data['notes'] ?? '',
@@ -104,7 +100,6 @@ class _StockMovementsScreenState extends ConsumerState<StockMovementsScreen> {
       return <Object?>[
         _date((data['createdAt'] as Timestamp?)?.toDate()),
         product?.name ?? data['productId'] ?? '',
-        product?.sku ?? '',
         data['type'] ?? '',
         data['previousQuantity'] ?? 0,
         data['quantityChanged'] ?? 0,
@@ -117,7 +112,6 @@ class _StockMovementsScreenState extends ConsumerState<StockMovementsScreen> {
     const headers = [
       'Date',
       'Product',
-      'SKU',
       'Movement',
       'Previous',
       'Change',
@@ -149,7 +143,7 @@ class _StockMovementsScreenState extends ConsumerState<StockMovementsScreen> {
                 controller: _search,
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
-                  labelText: 'Search product, SKU, type, warehouse, or reason',
+                  labelText: 'Search product, movement, warehouse, or reason',
                   prefixIcon: Icon(Icons.search),
                 ),
               ),
@@ -208,7 +202,6 @@ class _StockMovementsScreenState extends ConsumerState<StockMovementsScreen> {
                 columns: const [
                   DataColumn(label: Text('Date')),
                   DataColumn(label: Text('Product')),
-                  DataColumn(label: Text('SKU')),
                   DataColumn(label: Text('Movement')),
                   DataColumn(label: Text('Previous'), numeric: true),
                   DataColumn(label: Text('Change'), numeric: true),
@@ -223,7 +216,6 @@ class _StockMovementsScreenState extends ConsumerState<StockMovementsScreen> {
                   final values = [
                     _date((data['createdAt'] as Timestamp?)?.toDate()),
                     product?.name ?? data['productId'] ?? '',
-                    product?.sku ?? '',
                     data['type'] ?? '',
                     data['previousQuantity'] ?? 0,
                     data['quantityChanged'] ?? 0,

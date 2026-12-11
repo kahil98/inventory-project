@@ -431,7 +431,7 @@ class _MasterDataScreenState extends ConsumerState<MasterDataScreen> {
   }
 }
 
-class _RecordForm extends StatefulWidget {
+class _RecordForm extends ConsumerStatefulWidget {
   const _RecordForm({
     required this.spec,
     required this.role,
@@ -444,21 +444,25 @@ class _RecordForm extends StatefulWidget {
   final Map<String, dynamic>? initial;
 
   @override
-  State<_RecordForm> createState() => _RecordFormState();
+  ConsumerState<_RecordForm> createState() => _RecordFormState();
 }
 
-class _RecordFormState extends State<_RecordForm> {
+class _RecordFormState extends ConsumerState<_RecordForm> {
   final _formKey = GlobalKey<FormState>();
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, String> _choices = {};
+  final Set<String> _createdCategoryNames = {};
 
   @override
   void initState() {
     super.initState();
     for (final field in widget.spec.fields) {
       final initial = widget.initial?[field.key];
-      if (field.kind == RecordFieldKind.choice) {
-        _choices[field.key] = initial as String? ?? field.choices.first;
+      if (field.kind == RecordFieldKind.choice ||
+          field.kind == RecordFieldKind.category) {
+        _choices[field.key] =
+            initial as String? ??
+            (field.kind == RecordFieldKind.category ? '' : field.choices.first);
       } else {
         final defaultValue = switch (field.kind) {
           RecordFieldKind.number || RecordFieldKind.money => '0',
@@ -511,6 +515,9 @@ class _RecordFormState extends State<_RecordForm> {
   );
 
   Widget _field(RecordField field) {
+    if (field.kind == RecordFieldKind.category) {
+      return _categoryField(field);
+    }
     if (field.kind == RecordFieldKind.choice) {
       return DropdownButtonFormField<String>(
         initialValue: _choices[field.key],
@@ -565,11 +572,142 @@ class _RecordFormState extends State<_RecordForm> {
     );
   }
 
+  Widget _categoryField(RecordField field) {
+    final categories = ref.watch(masterRecordsProvider('categories'));
+    return categories.when(
+      loading: () => InputDecorator(
+        decoration: InputDecoration(labelText: field.label),
+        child: const LinearProgressIndicator(),
+      ),
+      error: (error, _) => InputDecorator(
+        decoration: InputDecoration(
+          labelText: field.label,
+          errorText: 'Could not load categories.',
+        ),
+        child: const SizedBox.shrink(),
+      ),
+      data: (documents) {
+        final names = <String>{
+          ...documents
+              .where((document) => document.data()['active'] != false)
+              .map((document) => document.data()['name'])
+              .whereType<String>()
+              .map((name) => name.trim())
+              .where((name) => name.isNotEmpty),
+          ..._createdCategoryNames,
+        }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+        final selected = _choices[field.key] ?? '';
+        if (selected.isNotEmpty && !names.contains(selected)) {
+          names.add(selected);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: selected,
+              decoration: InputDecoration(labelText: field.label),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('No category')),
+                ...names.map(
+                  (name) => DropdownMenuItem(value: name, child: Text(name)),
+                ),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _choices[field.key] = value);
+              },
+            ),
+            if (_canCreateCategory)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _createCategory(field, names),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create category'),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  bool get _canCreateCategory =>
+      widget.role == AppRole.administrator || widget.role == AppRole.manager;
+
+  Future<void> _createCategory(RecordField field, List<String> names) async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Create category'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Category name'),
+          onSubmitted: (value) {
+            if (value.trim().isNotEmpty) Navigator.pop(context, value.trim());
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (controller.text.trim().isNotEmpty) {
+                Navigator.pop(context, controller.text.trim());
+              }
+            },
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty) return;
+    String? existing;
+    for (final candidate in names) {
+      if (candidate.toLowerCase() == name.toLowerCase()) {
+        existing = candidate;
+        break;
+      }
+    }
+    final existingName = existing;
+    if (existingName != null) {
+      setState(() => _choices[field.key] = existingName);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('“$existingName” already exists; selected it.')),
+      );
+      return;
+    }
+    try {
+      await ref.read(masterDataRepositoryProvider).save(categorySpec, {
+        'name': name,
+        'description': '',
+        'parentCategory': '',
+      });
+      if (!mounted) return;
+      setState(() {
+        _createdCategoryNames.add(name);
+        _choices[field.key] = name;
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not create category: $error')),
+        );
+      }
+    }
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     final values = <String, dynamic>{};
     for (final field in widget.spec.fields) {
-      if (field.kind == RecordFieldKind.choice) {
+      if (field.kind == RecordFieldKind.choice ||
+          field.kind == RecordFieldKind.category) {
         values[field.key] = _choices[field.key];
       } else if (field.kind == RecordFieldKind.number ||
           field.kind == RecordFieldKind.money) {

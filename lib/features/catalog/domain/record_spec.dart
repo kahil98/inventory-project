@@ -1,4 +1,13 @@
-enum RecordFieldKind { text, multiline, number, money, email, phone, choice }
+enum RecordFieldKind {
+  text,
+  multiline,
+  number,
+  money,
+  email,
+  phone,
+  choice,
+  category,
+}
 
 class RecordField {
   const RecordField(
@@ -47,7 +56,7 @@ const productSpec = RecordSpec(
   fields: [
     RecordField('name', 'Product name', RecordFieldKind.text, required: true),
     RecordField('description', 'Description', RecordFieldKind.multiline),
-    RecordField('category', 'Category', RecordFieldKind.text),
+    RecordField('category', 'Category', RecordFieldKind.category),
     RecordField('brand', 'Brand', RecordFieldKind.text),
     RecordField('model', 'Model', RecordFieldKind.text),
     RecordField('barcode', 'Barcode', RecordFieldKind.text),
